@@ -17,7 +17,7 @@ export default async function AdminPage() {
 
   if (!isStrictAdminUser(user)) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] pt-24">
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
         <AdminAuthGate currentUser={user} />
       </div>
     );
@@ -32,7 +32,7 @@ export default async function AdminPage() {
   ]);
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] pt-20">
+    <div className="min-h-screen bg-[#F8FAFC]">
       <AdminDashboardClient
         initialProducts={products}
         initialOrders={orders}

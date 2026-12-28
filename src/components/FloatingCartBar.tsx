@@ -1,14 +1,20 @@
 "use client";
 
 import React from "react";
+import { usePathname } from "next/navigation";
 import { ArrowRight, ShoppingBag } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useShop } from "@/context/ShopContext";
 import { formatEur } from "@/lib/types";
 
 export function FloatingCartBar() {
+  const pathname = usePathname();
   const { cartCount, subtotalEur, isCheckoutOpen, openFullScreenOrder } =
     useShop();
+
+  if (pathname.startsWith("/admin")) {
+    return null;
+  }
 
   return (
     <AnimatePresence>

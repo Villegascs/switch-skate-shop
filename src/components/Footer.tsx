@@ -2,11 +2,17 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Check, Send } from "lucide-react";
 
 export function Footer() {
+  const pathname = usePathname();
   const [email, setEmail] = useState("");
   const [joined, setJoined] = useState(false);
+
+  if (pathname.startsWith("/admin")) {
+    return null;
+  }
 
   async function handleJoinCrew(e: React.FormEvent) {
     e.preventDefault();

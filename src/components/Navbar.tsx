@@ -47,6 +47,10 @@ export function Navbar({ variant: _variant }: { variant?: "hero" | "solid" }) {
     return () => window.removeEventListener("scroll", checkScrollContrast);
   }, [pathname]);
 
+  if (pathname.startsWith("/admin")) {
+    return null;
+  }
+
   const navLinks = [
     { href: "/", label: "Inicio" },
     { href: "/productos", label: "Productos" },

@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
@@ -8,7 +10,9 @@ import {
   Boxes,
   CheckCircle2,
   Edit3,
+  ExternalLink,
   Eye,
+  LogOut,
   Mail,
   Megaphone,
   PackageCheck,
@@ -37,6 +41,7 @@ import {
   formatEur,
 } from "@/lib/types";
 import { SkateProductVisual } from "./SkateProductVisual";
+import { useShop } from "@/context/ShopContext";
 
 type AdminTab = "orders" | "inventory" | "customers";
 
@@ -68,6 +73,8 @@ export function AdminDashboardClient({
   initialPromotions: PromotionCampaign[];
   initialBotLogs: BotNotificationLog[];
 }) {
+  const router = useRouter();
+  const { logout } = useShop();
   const [tab, setTab] = useState<AdminTab>("orders");
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [orders, setOrders] = useState<Order[]>(initialOrders);
@@ -329,14 +336,36 @@ export function AdminDashboardClient({
           </h1>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void refreshAllData()}
-          className="self-start sm:self-auto inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white border border-slate-200 hover:border-slate-300 text-xs font-bold uppercase tracking-wider text-slate-700 shadow-sm"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          Sincronizar datos
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white border border-slate-200 hover:border-slate-300 text-xs font-bold uppercase tracking-wider text-slate-700 shadow-sm"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            Ver tienda
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => void refreshAllData()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white border border-slate-200 hover:border-slate-300 text-xs font-bold uppercase tracking-wider text-slate-700 shadow-sm"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Sincronizar datos
+          </button>
+
+          <button
+            type="button"
+            onClick={async () => {
+              await logout();
+              router.refresh();
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#181F26] hover:bg-slate-800 text-xs font-bold uppercase tracking-wider text-white shadow-sm"
+          >
+            <LogOut className="w-3.5 h-3.5 text-brand-mint" />
+            Salir
+          </button>
+        </div>
       </div>
 
       {/* KPI Summary Cards */}
