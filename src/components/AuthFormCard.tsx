@@ -74,7 +74,31 @@ export function AuthFormCard({
 
   async function handleGoogleQuickClick() {
     setError("");
+    setInfoMsg("");
     if (supabaseEnabled) {
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+      if (supabaseUrl && supabaseKey) {
+        try {
+          const settingsRes = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+            headers: { apikey: supabaseKey },
+          });
+          if (settingsRes.ok) {
+            const settings = (await settingsRes.json()) as {
+              external?: { google?: boolean };
+            };
+            if (settings.external && settings.external.google === false) {
+              setError(
+                "Para usar Google Login en vivo, activa Google (Client ID y Secret) en Supabase → Authentication → Providers → Google. Mientras tanto puedes entrar con tu correo abajo."
+              );
+              return;
+            }
+          }
+        } catch {
+          // proceed to OAuth attempt
+        }
+      }
+
       const supabase = createSupabaseBrowserClient();
       if (supabase) {
         setLoading(true);

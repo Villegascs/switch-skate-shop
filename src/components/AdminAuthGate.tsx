@@ -23,6 +23,30 @@ export function AdminAuthGate({
     setLoading(true);
 
     if (supabaseEnabled) {
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+      if (supabaseUrl && supabaseKey) {
+        try {
+          const settingsRes = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+            headers: { apikey: supabaseKey },
+          });
+          if (settingsRes.ok) {
+            const settings = (await settingsRes.json()) as {
+              external?: { google?: boolean };
+            };
+            if (settings.external && settings.external.google === false) {
+              setError(
+                "Falta activar el interruptor de Google (Client ID y Secret de Google Cloud) en tu panel de Supabase → Authentication → Providers → Google."
+              );
+              setLoading(false);
+              return;
+            }
+          }
+        } catch {
+          // proceed to OAuth attempt
+        }
+      }
+
       const supabase = createSupabaseBrowserClient();
       if (supabase) {
         const { error: oauthErr } = await supabase.auth.signInWithOAuth({
