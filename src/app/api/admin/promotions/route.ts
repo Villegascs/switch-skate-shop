@@ -6,8 +6,14 @@ import {
   upsertCustomerRecord,
 } from "@/lib/store";
 import { sendPromotionEmails } from "@/lib/notifications";
+import { getSessionUser, isStrictAdminUser } from "@/lib/session";
 
 export async function GET() {
+  const user = await getSessionUser();
+  if (!isStrictAdminUser(user)) {
+    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+  }
+
   const [customers, promotions] = await Promise.all([
     getCustomers(),
     getPromotionsLog(),
@@ -33,6 +39,11 @@ export async function POST(req: NextRequest) {
       accepts_marketing: true,
     });
     return NextResponse.json({ customer });
+  }
+
+  const user = await getSessionUser();
+  if (!isStrictAdminUser(user)) {
+    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
 
   const {

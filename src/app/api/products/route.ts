@@ -1,16 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { deleteProductById, getProducts, upsertProduct } from "@/lib/store";
-import { getSessionUser } from "@/lib/session";
+import { getSessionUser, isStrictAdminUser } from "@/lib/session";
 
 export async function GET(req: NextRequest) {
   const includeAll = req.nextUrl.searchParams.get("all") === "1";
+  if (includeAll) {
+    const user = await getSessionUser();
+    if (!isStrictAdminUser(user)) {
+      return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+    }
+  }
   const products = await getProducts(includeAll);
   return NextResponse.json({ products });
 }
 
 export async function POST(req: NextRequest) {
   const user = await getSessionUser();
-  if (user && user.role !== "admin" && process.env.NEXT_PUBLIC_SUPABASE_URL) {
+  if (!isStrictAdminUser(user)) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
 
@@ -28,7 +34,7 @@ export async function POST(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   const user = await getSessionUser();
-  if (user && user.role !== "admin" && process.env.NEXT_PUBLIC_SUPABASE_URL) {
+  if (!isStrictAdminUser(user)) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
 
@@ -43,7 +49,7 @@ export async function PUT(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   const user = await getSessionUser();
-  if (user && user.role !== "admin" && process.env.NEXT_PUBLIC_SUPABASE_URL) {
+  if (!isStrictAdminUser(user)) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
 

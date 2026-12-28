@@ -5,15 +5,15 @@ import {
   createSupabaseAdminClient,
   createSupabaseServerClient,
 } from "@/lib/supabase/server";
-import { getSessionUser } from "@/lib/session";
+import { getSessionUser, isStrictAdminUser } from "@/lib/session";
 
 const BUCKET_NAME = "product-images";
 
 export async function POST(req: NextRequest) {
   const user = await getSessionUser();
-  if (process.env.NEXT_PUBLIC_SUPABASE_URL && (!user || user.role !== "admin")) {
+  if (!isStrictAdminUser(user)) {
     return NextResponse.json(
-      { error: "Inicia sesión como Administrador para subir imágenes." },
+      { error: "Inicia sesión con la cuenta de Administrador para subir imágenes." },
       { status: 403 }
     );
   }

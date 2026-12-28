@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/session";
+import { getSessionUser, isStrictAdminUser } from "@/lib/session";
 import {
   createOrderRecord,
   getBotLogs,
@@ -37,6 +37,9 @@ export async function GET(req: NextRequest) {
   const allOrders = await getOrders();
 
   if (scope === "admin") {
+    if (!isStrictAdminUser(user)) {
+      return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+    }
     const botLogs = await getBotLogs();
     return NextResponse.json({ orders: allOrders, botLogs });
   }
@@ -218,7 +221,7 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   const user = await getSessionUser();
-  if (user && user.role !== "admin" && process.env.NEXT_PUBLIC_SUPABASE_URL) {
+  if (!isStrictAdminUser(user)) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
 

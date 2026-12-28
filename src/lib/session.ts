@@ -1,14 +1,24 @@
 import { cookies } from "next/headers";
 import { AuthUser } from "./types";
-import { createSupabaseServerClient, hasSupabaseServerEnv } from "./supabase/server";
+import {
+  createSupabaseServerClient,
+  hasSupabaseServerEnv,
+} from "./supabase/server";
 
 export const DEMO_SESSION_COOKIE = "switch_skate_session";
+export const SOLE_ADMIN_EMAIL = "webswitchskateshop@gmail.com";
+
+export function isAuthorizedAdminEmail(email?: string | null): boolean {
+  return Boolean(email && email.trim().toLowerCase() === SOLE_ADMIN_EMAIL);
+}
+
+export function isStrictAdminUser(user: AuthUser | null): boolean {
+  return Boolean(
+    user && user.role === "admin" && isAuthorizedAdminEmail(user.email)
+  );
+}
 
 export async function getSessionUser(): Promise<AuthUser | null> {
-  const adminEmails = (process.env.ADMIN_EMAILS || "admin@switchskateshop.com")
-    .split(",")
-    .map((e) => e.trim().toLowerCase());
-
   if (hasSupabaseServerEnv()) {
     const supabase = await createSupabaseServerClient();
     if (supabase) {
@@ -17,9 +27,7 @@ export async function getSessionUser(): Promise<AuthUser | null> {
       } = await supabase.auth.getUser();
 
       if (user && user.email) {
-        const isAppAdmin =
-          user.app_metadata?.role === "admin" ||
-          adminEmails.includes(user.email.toLowerCase());
+        const isAdmin = isAuthorizedAdminEmail(user.email);
         const provider =
           user.app_metadata?.provider === "google" ? "google" : "email";
         return {
@@ -31,7 +39,7 @@ export async function getSessionUser(): Promise<AuthUser | null> {
             user.email.split("@")[0],
           avatar_url: user.user_metadata?.avatar_url,
           provider,
-          role: isAppAdmin ? "admin" : "customer",
+          role: isAdmin ? "admin" : "customer",
         };
       }
     }
@@ -44,9 +52,7 @@ export async function getSessionUser(): Promise<AuthUser | null> {
   try {
     const parsed = JSON.parse(decodeURIComponent(raw)) as AuthUser;
     if (!parsed?.email) return null;
-    const isAdmin =
-      parsed.role === "admin" ||
-      adminEmails.includes(parsed.email.toLowerCase());
+    const isAdmin = isAuthorizedAdminEmail(parsed.email);
     return {
       ...parsed,
       role: isAdmin ? "admin" : "customer",

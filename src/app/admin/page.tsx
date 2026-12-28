@@ -8,15 +8,14 @@ import {
 } from "@/lib/store";
 import { AdminDashboardClient } from "@/components/AdminDashboardClient";
 import { AdminAuthGate } from "@/components/AdminAuthGate";
-import { getSessionUser } from "@/lib/session";
-import { hasSupabaseServerEnv } from "@/lib/supabase/server";
+import { getSessionUser, isStrictAdminUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
   const user = await getSessionUser();
 
-  if (hasSupabaseServerEnv() && (!user || user.role !== "admin")) {
+  if (!isStrictAdminUser(user)) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] pt-24">
         <AdminAuthGate currentUser={user} />

@@ -84,6 +84,9 @@ export function AuthFormCard({
             redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(
               window.location.pathname
             )}`,
+            queryParams: {
+              prompt: "select_account",
+            },
           },
         });
         return;

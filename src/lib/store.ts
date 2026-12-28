@@ -59,11 +59,10 @@ function ensureLocalDb(): LocalDatabase {
         demoUsers: [
           {
             id: "admin-demo-1",
-            email: "admin@switchskateshop.com",
+            email: "webswitchskateshop@gmail.com",
             full_name: "Admin Switch Skate",
-            provider: "email",
+            provider: "google",
             role: "admin",
-            passwordHash: "switchadmin",
           },
         ],
       };
@@ -678,14 +677,7 @@ export function authenticateOrRegisterDemoUser(params: {
 }): { user?: AuthUser; error?: string } {
   const db = ensureLocalDb();
   const normalizedEmail = params.email.trim().toLowerCase();
-  const adminEmails = (
-    process.env.ADMIN_EMAILS ||
-    "admin@switchskateshop.com,ftsaevc@gmail.com,webswitchskateshop@gmail.com"
-  )
-    .split(",")
-    .map((e) => e.trim().toLowerCase());
-
-  const isAdmin = adminEmails.includes(normalizedEmail);
+  const isAdmin = normalizedEmail === "webswitchskateshop@gmail.com";
   const existing = db.demoUsers.find(
     (u) => u.email.toLowerCase() === normalizedEmail
   );
