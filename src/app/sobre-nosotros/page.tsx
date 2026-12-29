@@ -29,15 +29,15 @@ export default function SobreNosotrosPage() {
         <div className="grid grid-cols-2 gap-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="https://qlgfkqpysyvfwdymmjjo.supabase.co/storage/v1/object/public/product-images/site/lookbook-street.jpg"
-            alt="Street Skateboarding Switch"
-            className="rounded-3xl h-80 w-full object-cover shadow-md"
+            src="/images/sobre-nosotros-1.jpg"
+            alt="Gorros Skater Switch Streetwear"
+            className="rounded-3xl aspect-[4/5] w-full object-cover object-top shadow-md"
           />
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="https://qlgfkqpysyvfwdymmjjo.supabase.co/storage/v1/object/public/product-images/site/lookbook-beanies.jpg"
-            alt="Gorros Skater Switch"
-            className="rounded-3xl h-80 w-full object-cover mt-8 shadow-md"
+            src="/images/sobre-nosotros-2.jpg"
+            alt="Street Skateboarding Switch Skate Shop"
+            className="rounded-3xl aspect-[4/5] w-full object-cover object-center mt-8 shadow-md"
           />
         </div>
 
