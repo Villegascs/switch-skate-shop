@@ -38,6 +38,7 @@ import {
   ProductCategory,
   PromotionCampaign,
   formatEur,
+  getProductGallery,
 } from "@/lib/types";
 import { SkateProductVisual } from "./SkateProductVisual";
 import { useShop } from "@/context/ShopContext";
@@ -785,6 +786,7 @@ export function AdminDashboardClient({
                   spec_label: "POP / RIGIDEZ",
                   deck_variant: "kind-chaos",
                   image_url: "",
+                  images: [],
                   featured: true,
                   active: true,
                 })
@@ -890,7 +892,12 @@ export function AdminDashboardClient({
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => setEditingProduct(prod)}
+                            onClick={() =>
+                              setEditingProduct({
+                                ...prod,
+                                images: getProductGallery(prod),
+                              })
+                            }
                             className="p-2 rounded-xl hover:bg-sky-50 text-brand-blue"
                             title="Editar producto"
                           >
@@ -1323,51 +1330,60 @@ export function AdminDashboardClient({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Estilo Visual en Catálogo
-                </label>
-                <select
-                  value={editingProduct.deck_variant || "kind-chaos"}
-                  onChange={(e) =>
-                    setEditingProduct({
-                      ...editingProduct,
-                      deck_variant: e.target.value,
-                    })
-                  }
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-900 bg-white"
-                >
-                  {VARIANT_OPTIONS.map((v) => (
-                    <option key={v.value} value={v.value}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {getProductGallery(editingProduct).length === 0 ? (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Estilo Visual por defecto (si no subes fotos)
+                  </label>
+                  <select
+                    value={editingProduct.deck_variant || "kind-chaos"}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        deck_variant: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-900 bg-white"
+                  >
+                    {VARIANT_OPTIONS.map((v) => (
+                      <option key={v.value} value={v.value}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
 
-              <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-700">
-                  Foto del Producto (Subir archivo desde tu PC o URL)
-                </label>
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Fotos del Producto (1ª principal · 2ª al pasar el mouse o tocar)
+                  </label>
+                  <span className="text-[11px] font-semibold text-slate-400">
+                    {getProductGallery(editingProduct).length} fotos
+                  </span>
+                </div>
 
-                <div className="flex items-center gap-3">
-                  <label className="flex-1 cursor-pointer rounded-xl border-2 border-dashed border-slate-300 hover:border-brand-blue bg-slate-50 hover:bg-sky-50/50 px-3.5 py-2.5 text-xs font-bold text-slate-700 flex items-center justify-center gap-2 transition-colors">
-                    <Upload className="w-4 h-4 text-brand-blue" />
-                    <span>
-                      {uploadingImage
-                        ? "Subiendo imagen..."
-                        : "Subir imagen (JPG, PNG, WEBP)"}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
-                      disabled={uploadingImage}
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        setUploadingImage(true);
-                        try {
+                <label className="w-full cursor-pointer rounded-xl border-2 border-dashed border-slate-300 hover:border-brand-blue bg-slate-50 hover:bg-sky-50/50 px-4 py-3 text-xs font-bold text-slate-700 flex items-center justify-center gap-2 transition-colors">
+                  <Upload className="w-4 h-4 text-brand-blue" />
+                  <span>
+                    {uploadingImage
+                      ? "Subiendo fotos..."
+                      : "Subir una o varias fotos (JPG, PNG, WEBP)"}
+                  </span>
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp,image/avif"
+                    disabled={uploadingImage}
+                    className="hidden"
+                    onChange={async (e) => {
+                      const files = Array.from(e.target.files || []);
+                      if (files.length === 0) return;
+                      setUploadingImage(true);
+                      try {
+                        const uploadedUrls: string[] = [];
+                        for (const file of files) {
                           const fd = new FormData();
                           fd.append("file", file);
                           const res = await fetch("/api/upload", {
@@ -1379,58 +1395,106 @@ export function AdminDashboardClient({
                             error?: string;
                           };
                           if (res.ok && data.url) {
-                            setEditingProduct((prev) =>
-                              prev ? { ...prev, image_url: data.url } : prev
-                            );
-                            notify("Imagen cargada correctamente");
-                          } else {
-                            notify(data.error || "Error al subir imagen");
+                            uploadedUrls.push(data.url);
+                          } else if (data.error) {
+                            notify(data.error);
                           }
-                        } finally {
-                          setUploadingImage(false);
-                          e.target.value = "";
                         }
-                      }}
-                    />
-                  </label>
 
-                  {editingProduct.image_url ? (
-                    <div className="relative w-12 h-12 rounded-xl border border-slate-200 bg-white overflow-hidden shrink-0 flex items-center justify-center">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={editingProduct.image_url}
-                        alt="Vista previa"
-                        className="max-h-full max-w-full object-contain"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingProduct({
-                            ...editingProduct,
-                            image_url: "",
-                          })
+                        if (uploadedUrls.length > 0) {
+                          setEditingProduct((prev) => {
+                            if (!prev) return prev;
+                            const current = getProductGallery(prev);
+                            const nextGallery = [...current, ...uploadedUrls];
+                            return {
+                              ...prev,
+                              images: nextGallery,
+                              image_url: nextGallery[0] || "",
+                            };
+                          });
+                          notify(
+                            uploadedUrls.length === 1
+                              ? "Foto añadida a la galería"
+                              : `${uploadedUrls.length} fotos añadidas a la galería`
+                          );
                         }
-                        title="Quitar imagen"
-                        className="absolute top-0 right-0 bg-rose-600 text-white w-4 h-4 text-[10px] flex items-center justify-center rounded-bl"
+                      } finally {
+                        setUploadingImage(false);
+                        e.target.value = "";
+                      }
+                    }}
+                  />
+                </label>
+
+                {getProductGallery(editingProduct).length > 0 ? (
+                  <div className="grid grid-cols-4 gap-2.5 pt-1">
+                    {getProductGallery(editingProduct).map((url, idx, arr) => (
+                      <div
+                        key={`${url}-${idx}`}
+                        className="group relative h-20 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center p-1.5"
                       >
-                        ×
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={url}
+                          alt={`Foto ${idx + 1}`}
+                          className="max-h-full max-w-full object-contain"
+                        />
 
-                <input
-                  type="text"
-                  value={editingProduct.image_url || ""}
-                  onChange={(e) =>
-                    setEditingProduct({
-                      ...editingProduct,
-                      image_url: e.target.value,
-                    })
-                  }
-                  placeholder="O pega un enlace https://... (vacío = render estudio Switch)"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
-                />
+                        <span
+                          className={`absolute bottom-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase ${
+                            idx === 0
+                              ? "bg-[#181F26] text-brand-mint"
+                              : idx === 1
+                              ? "bg-brand-blue text-white"
+                              : "bg-slate-800/75 text-white"
+                          }`}
+                        >
+                          {idx === 0
+                            ? "1 · Principal"
+                            : idx === 1
+                            ? "2 · Hover"
+                            : `Foto ${idx + 1}`}
+                        </span>
+
+                        {idx > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = [...arr];
+                              const [picked] = next.splice(idx, 1);
+                              next.unshift(picked);
+                              setEditingProduct({
+                                ...editingProduct,
+                                images: next,
+                                image_url: next[0] || "",
+                              });
+                            }}
+                            title="Poner como principal"
+                            className="absolute top-1 left-1 bg-white/90 hover:bg-white text-[#181F26] border border-slate-200 px-1.5 py-0.5 rounded text-[9px] font-bold opacity-0 group-hover:opacity-100 transition-opacity"
+                          >
+                            1ª
+                          </button>
+                        ) : null}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = arr.filter((_, i) => i !== idx);
+                            setEditingProduct({
+                              ...editingProduct,
+                              images: next,
+                              image_url: next[0] || "",
+                            });
+                          }}
+                          title="Eliminar foto"
+                          className="absolute top-1 right-1 bg-rose-600 hover:bg-rose-700 text-white w-5 h-5 text-xs font-bold flex items-center justify-center rounded-full shadow"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
 
               <div>

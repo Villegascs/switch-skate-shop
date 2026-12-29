@@ -23,6 +23,7 @@ export interface Product {
   featured: boolean;
   active: boolean;
   image_url: string;
+  images?: string[];
   deck_variant: string;
   tags: string[];
   created_at: string;
@@ -131,6 +132,26 @@ export interface ContactMessage {
   topic: string;
   message: string;
   created_at: string;
+}
+
+export function isUploadedProductImage(url?: string | null): url is string {
+  if (!url) return false;
+  return (
+    url.startsWith("http://") ||
+    url.startsWith("https://") ||
+    url.startsWith("/uploads/") ||
+    url.startsWith("data:image/")
+  );
+}
+
+export function getProductGallery(product?: Partial<Product> | null): string[] {
+  if (!product) return [];
+  const fromArray = Array.isArray(product.images)
+    ? product.images.filter(isUploadedProductImage)
+    : [];
+  if (fromArray.length > 0) return fromArray;
+  if (isUploadedProductImage(product.image_url)) return [product.image_url];
+  return [];
 }
 
 export function formatEur(amount: number): string {

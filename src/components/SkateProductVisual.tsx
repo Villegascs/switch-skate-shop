@@ -1,36 +1,95 @@
-import React from "react";
-import { Product } from "@/lib/types";
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { Product, getProductGallery } from "@/lib/types";
 
 /**
  * Renders studio-grade product visuals matching the reference image aesthetic:
- * - For skateboards & completes: Dual side-by-side vertical view (Top griptape + Bottom graphic art)
- * - For skater beanies: Ribbed knit fisherman / dock beanie studio vector + optional custom photo
- * - For wheels & trucks: Precision skate hardware studio illustration
- * - If admin provides an external/custom http image_url, renders that image directly.
+ * - If admin uploaded 1 or multiple custom photos: renders smooth crossfade gallery
+ *   (hover reveals 2nd photo on desktop; tapping/clicking cycles through all photos on mobile & desktop!)
+ * - Otherwise renders studio vector visuals (Dual Decks, Skater Beanies, Hardware).
  */
 export function SkateProductVisual({
   product,
   className = "w-full h-64",
+  externalHover = false,
+  interactive = false,
 }: {
   product: Product;
   className?: string;
+  externalHover?: boolean;
+  interactive?: boolean;
 }) {
-  // If user/admin uploaded a custom photo or pasted an external image URL
-  if (
-    product.image_url &&
-    (product.image_url.startsWith("http://") ||
-      product.image_url.startsWith("https://") ||
-      product.image_url.startsWith("/uploads/") ||
-      product.image_url.startsWith("data:image/"))
-  ) {
+  const gallery = getProductGallery(product);
+  const [manualIdx, setManualIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!externalHover) {
+      setManualIdx(null);
+    }
+  }, [externalHover]);
+
+  if (gallery.length > 0) {
+    const hasMultiple = gallery.length > 1;
+    const activeIdx =
+      !interactive || !hasMultiple
+        ? 0
+        : manualIdx !== null
+        ? manualIdx % gallery.length
+        : externalHover
+        ? 1
+        : 0;
+
     return (
-      <div className={`flex items-center justify-center p-4 ${className}`}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={product.image_url}
-          alt={product.name}
-          className="max-h-full max-w-full object-contain transition-transform duration-500 group-hover:scale-105"
-        />
+      <div
+        onClick={
+          interactive && hasMultiple
+            ? () => {
+                setManualIdx((activeIdx + 1) % gallery.length);
+              }
+            : undefined
+        }
+        className={`relative flex items-center justify-center p-4 select-none ${
+          interactive && hasMultiple ? "cursor-pointer" : ""
+        } ${className}`}
+      >
+        {gallery.map((url, idx) => {
+          const isShown = idx === activeIdx;
+          return (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={`${url}-${idx}`}
+              src={url}
+              alt={`${product.name} - vista ${idx + 1}`}
+              className={`absolute inset-0 m-auto max-h-[calc(100%-1.75rem)] max-w-[calc(100%-1.75rem)] object-contain transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                isShown
+                  ? "opacity-100 scale-100 group-hover:scale-[1.04]"
+                  : "opacity-0 scale-95 pointer-events-none"
+              }`}
+            />
+          );
+        })}
+
+        {interactive && hasMultiple ? (
+          <div className="absolute bottom-1 inset-x-0 flex items-center justify-center gap-1.5 z-10">
+            {gallery.map((_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                aria-label={`Ver foto ${idx + 1}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setManualIdx(idx);
+                }}
+                className={`h-1.5 rounded-full transition-all duration-300 ${
+                  idx === activeIdx
+                    ? "w-4 bg-[#181F26]"
+                    : "w-1.5 bg-slate-300 hover:bg-slate-400"
+                }`}
+              />
+            ))}
+          </div>
+        ) : null}
       </div>
     );
   }

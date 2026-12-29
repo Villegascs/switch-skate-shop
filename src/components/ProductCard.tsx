@@ -10,6 +10,7 @@ import { useShop } from "@/context/ShopContext";
 export function ProductCard({ product }: { product: Product }) {
   const { addToCart, wishlist, toggleWishlist, openFullScreenOrder } = useShop();
   const [justAdded, setJustAdded] = useState(false);
+  const [cardHovered, setCardHovered] = useState(false);
 
   const isFav = wishlist.includes(product.id);
   const outOfStock = product.stock <= 0;
@@ -22,7 +23,11 @@ export function ProductCard({ product }: { product: Product }) {
   }
 
   return (
-    <div className="group relative bg-white border border-[#ECEFF3] hover:border-[#CBD5E1] transition-all flex flex-col justify-between p-5">
+    <div
+      onMouseEnter={() => setCardHovered(true)}
+      onMouseLeave={() => setCardHovered(false)}
+      className="group relative bg-white border border-[#ECEFF3] hover:border-[#CBD5E1] transition-all flex flex-col justify-between p-5"
+    >
       {/* Top Row: Stock / Promo badge + Wishlist Heart */}
       <div className="flex items-center justify-between z-10">
         <div>
@@ -55,9 +60,14 @@ export function ProductCard({ product }: { product: Product }) {
         </button>
       </div>
 
-      {/* Center Tall Studio Visual (Dual Skateboard Decks / Skater Beanie / Hardware) */}
+      {/* Center Tall Studio Visual (Hover or Touch switches between uploaded product photos!) */}
       <div className="my-2">
-        <SkateProductVisual product={product} className="w-full h-64" />
+        <SkateProductVisual
+          product={product}
+          externalHover={cardHovered}
+          interactive
+          className="w-full h-64"
+        />
       </div>
 
       {/* Bottom Info Matching Reference Layout */}

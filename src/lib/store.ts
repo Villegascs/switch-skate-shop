@@ -9,6 +9,7 @@ import {
   BotNotificationLog,
   ContactMessage,
   AuthUser,
+  getProductGallery,
 } from "./types";
 import {
   INITIAL_PRODUCTS,
@@ -121,11 +122,16 @@ export async function getProducts(includeInactive = false): Promise<Product[]> {
 
     const { data, error } = await query;
     if (!error && data) {
-      return data.map((row) => ({
-        ...row,
-        price_eur: Number(row.price_eur),
-        compare_at_eur: row.compare_at_eur ? Number(row.compare_at_eur) : null,
-      })) as Product[];
+      return data.map((row) => {
+        const gallery = getProductGallery(row as Partial<Product>);
+        return {
+          ...row,
+          price_eur: Number(row.price_eur),
+          compare_at_eur: row.compare_at_eur ? Number(row.compare_at_eur) : null,
+          images: gallery,
+          image_url: gallery[0] ?? row.image_url ?? "",
+        };
+      }) as Product[];
     }
   }
 
@@ -158,6 +164,9 @@ export async function upsertProduct(
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/(^-|-$)/g, "");
 
+  const cleanGallery = getProductGallery(input);
+  const primaryImageUrl = cleanGallery[0] ?? "";
+
   const supabase = await getDbSupabase();
   if (supabase) {
     const isNew = !input.id;
@@ -181,7 +190,8 @@ export async function upsertProduct(
         (input.category === "gorros" ? "AJUSTE / GROSOR" : "POP / RIGIDEZ"),
       featured: Boolean(input.featured ?? false),
       active: input.active !== undefined ? Boolean(input.active) : true,
-      image_url: input.image_url ?? "",
+      image_url: primaryImageUrl,
+      images: cleanGallery,
       deck_variant:
         input.deck_variant ??
         (input.category === "gorros" ? "beanie-mint" : "kind-chaos"),
@@ -196,10 +206,13 @@ export async function upsertProduct(
       .single();
 
     if (!error && data) {
+      const savedGallery = getProductGallery(data as Partial<Product>);
       return {
         ...data,
         price_eur: Number(data.price_eur),
         compare_at_eur: data.compare_at_eur ? Number(data.compare_at_eur) : null,
+        images: savedGallery,
+        image_url: savedGallery[0] ?? "",
       } as Product;
     }
     console.error("Supabase upsertProduct error:", error);
@@ -220,6 +233,8 @@ export async function upsertProduct(
       stiffness_level: Number(
         input.stiffness_level ?? db.products[existingIdx].stiffness_level
       ),
+      images: cleanGallery,
+      image_url: primaryImageUrl,
     };
     db.products[existingIdx] = updated;
     saveLocalDb(db);
@@ -242,7 +257,8 @@ export async function upsertProduct(
       (input.category === "gorros" ? "AJUSTE / GROSOR" : "POP / RIGIDEZ"),
     featured: Boolean(input.featured ?? false),
     active: input.active !== undefined ? Boolean(input.active) : true,
-    image_url: input.image_url || "",
+    image_url: primaryImageUrl,
+    images: cleanGallery,
     deck_variant:
       input.deck_variant ||
       (input.category === "gorros" ? "beanie-mint" : "kind-chaos"),
