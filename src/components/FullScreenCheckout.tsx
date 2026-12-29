@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  LogOut,
   Mail,
   MapPin,
   Minus,
@@ -20,6 +21,7 @@ import {
   Tag,
   Trash2,
   Truck,
+  UserCheck,
   Wallet,
   X,
 } from "lucide-react";
@@ -64,6 +66,7 @@ export function FullScreenCheckout() {
     updateQuantity,
     removeFromCart,
     clearCart,
+    logout,
   } = useShop();
 
   const [step, setStep] = useState<CheckoutStep>("review");
@@ -257,6 +260,54 @@ export function FullScreenCheckout() {
       setStep("fulfillment_payment");
     }
   }
+
+  function goToCheckoutStep(targetStep: Exclude<CheckoutStep, "success">) {
+    if (step === "success") return;
+    setErrorMsg("");
+    if (targetStep === "review") {
+      setStep("review");
+      return;
+    }
+    if (cart.length === 0) {
+      setStep("review");
+      return;
+    }
+    if (targetStep === "auth") {
+      setStep("auth");
+      return;
+    }
+    if (targetStep === "fulfillment_payment") {
+      setStep(user ? "fulfillment_payment" : "auth");
+    }
+  }
+
+  function handleStepBack() {
+    setErrorMsg("");
+    if (step === "fulfillment_payment") {
+      setStep("auth");
+    } else if (step === "auth") {
+      setStep("review");
+    } else if (step === "review") {
+      closeFullScreenOrder();
+    }
+  }
+
+  // Allow browser Back button / mobile back swipe to step backward inside checkout
+  useEffect(() => {
+    if (!isCheckoutOpen || step === "success") return;
+    window.history.pushState({ switchCheckoutStep: step }, "");
+    const onPopState = () => {
+      if (step === "fulfillment_payment") {
+        setStep("auth");
+      } else if (step === "auth") {
+        setStep("review");
+      } else {
+        closeFullScreenOrder();
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [isCheckoutOpen, step, closeFullScreenOrder]);
 
   async function handleFinalizeOrder(e: React.FormEvent) {
     e.preventDefault();
@@ -470,65 +521,81 @@ export function FullScreenCheckout() {
           aria-label="Terminar pedido a pantalla completa"
         >
           {/* Top Full-Screen Header Bar */}
-          <div className="sticky top-0 z-20 bg-[#144675] text-white border-b border-white/15 px-5 sm:px-10 h-20 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-4">
-              {step !== "review" && step !== "success" ? (
+          <div className="sticky top-0 z-20 bg-[#144675] text-white border-b border-white/15 px-5 sm:px-10 py-3 sm:py-0 sm:h-20 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-3 sm:gap-4">
+              {step !== "success" ? (
                 <button
                   type="button"
-                  onClick={() => setStep("review")}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider px-3 py-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors"
+                  onClick={handleStepBack}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                  Volver al carrito
+                  <span>
+                    {step === "fulfillment_payment"
+                      ? "Paso anterior"
+                      : step === "auth"
+                      ? "Volver al carrito"
+                      : "Seguir comprando"}
+                  </span>
                 </button>
               ) : null}
               <div>
-                <span className="block font-display font-black text-sm sm:text-base uppercase tracking-wider">
+                <span className="block font-display font-black text-xs sm:text-base uppercase tracking-wider">
                   {step === "review" && "TU PEDIDO · RESUMEN COMPLETO"}
-                  {step === "auth" && "IDENTIFÍCATE PARA PROCEDER AL PAGO"}
+                  {step === "auth" && "PASO 2 · TU CUENTA"}
                   {step === "fulfillment_payment" && "ENVÍO Y MÉTODO DE PAGO"}
                   {step === "success" && "¡PEDIDO CONFIRMADO!"}
                 </span>
-                <span className="block text-[11px] text-sky-200">
+                <span className="hidden sm:block text-[11px] text-sky-200">
                   Switch Skate Shop · Bilbao, España · Compra segura en EUR (€)
                 </span>
               </div>
             </div>
 
-            {/* Stepper pills */}
-            <div className="hidden lg:flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider">
-              <span
-                className={`px-3 py-1 rounded-full ${
-                  step === "review"
-                    ? "bg-brand-mint text-[#0F172A]"
-                    : "bg-white/10 text-white/80"
-                }`}
-              >
-                1. Carrito
-              </span>
-              <span className="text-white/40">→</span>
-              <span
-                className={`px-3 py-1 rounded-full ${
-                  step === "auth"
-                    ? "bg-brand-mint text-[#0F172A]"
-                    : user
-                    ? "bg-emerald-500/25 text-brand-mint"
-                    : "bg-white/10 text-white/80"
-                }`}
-              >
-                2. Cuenta {user ? "✓" : ""}
-              </span>
-              <span className="text-white/40">→</span>
-              <span
-                className={`px-3 py-1 rounded-full ${
-                  step === "fulfillment_payment"
-                    ? "bg-brand-mint text-[#0F172A]"
-                    : "bg-white/10 text-white/80"
-                }`}
-              >
-                3. Envío y Pago
-              </span>
-            </div>
+            {/* Interactive Clickable Stepper Pills (Mobile + Desktop) */}
+            {step !== "success" ? (
+              <div className="order-3 lg:order-none w-full lg:w-auto flex items-center justify-center gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider pt-1 lg:pt-0 border-t border-white/10 lg:border-0">
+                <button
+                  type="button"
+                  onClick={() => goToCheckoutStep("review")}
+                  className={`px-3 py-1.5 rounded-full transition-colors ${
+                    step === "review"
+                      ? "bg-brand-mint text-[#0F172A]"
+                      : "bg-white/10 hover:bg-white/25 text-white/90"
+                  }`}
+                >
+                  1. Carrito
+                </button>
+                <span className="text-white/40">→</span>
+                <button
+                  type="button"
+                  onClick={() => goToCheckoutStep("auth")}
+                  disabled={cart.length === 0}
+                  className={`px-3 py-1.5 rounded-full transition-colors disabled:opacity-40 ${
+                    step === "auth"
+                      ? "bg-brand-mint text-[#0F172A]"
+                      : user
+                      ? "bg-emerald-500/25 hover:bg-emerald-500/35 text-brand-mint"
+                      : "bg-white/10 hover:bg-white/25 text-white/90"
+                  }`}
+                >
+                  2. Cuenta {user ? "✓" : ""}
+                </button>
+                <span className="text-white/40">→</span>
+                <button
+                  type="button"
+                  onClick={() => goToCheckoutStep("fulfillment_payment")}
+                  disabled={cart.length === 0}
+                  className={`px-3 py-1.5 rounded-full transition-colors disabled:opacity-40 ${
+                    step === "fulfillment_payment"
+                      ? "bg-brand-mint text-[#0F172A]"
+                      : "bg-white/10 hover:bg-white/25 text-white/90"
+                  }`}
+                >
+                  3. Envío y Pago
+                </button>
+              </div>
+            ) : null}
 
             <button
               type="button"
@@ -809,15 +876,76 @@ export function FullScreenCheckout() {
                 ) : null}
 
                 {/* ============================================================ */}
-                {/* STEP 2: AUTH GATE                                            */}
+                {/* STEP 2: AUTH GATE / ACCOUNT STEP                             */}
                 {/* ============================================================ */}
                 {step === "auth" ? (
-                  <div className="py-6">
-                    <AuthFormCard
-                      title="Inicia sesión para completar tu pedido"
-                      subtitle="Entra con tu cuenta, regístrate en segundos o accede con Google para asociar el seguimiento del envío a tu perfil."
-                      onSuccess={() => setStep("fulfillment_payment")}
-                    />
+                  <div className="py-4 max-w-md mx-auto space-y-4">
+                    <button
+                      type="button"
+                      onClick={() => goToCheckoutStep("review")}
+                      className="inline-flex items-center gap-1.5 text-xs font-display font-bold uppercase tracking-wider text-brand-blue hover:underline"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                      Volver al Paso 1 (Carrito)
+                    </button>
+
+                    {user ? (
+                      <div className="bg-white rounded-3xl border border-slate-200 shadow-xl p-6 sm:p-8 space-y-5 text-center">
+                        <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+                          <UserCheck className="w-7 h-7" />
+                        </div>
+                        <div>
+                          <span className="inline-block px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 font-display font-bold text-[10px] uppercase tracking-widest mb-2">
+                            CUENTA VERIFICADA
+                          </span>
+                          <h3 className="font-display font-black text-lg uppercase text-[#181F26]">
+                            {user.full_name}
+                          </h3>
+                          <p className="text-xs text-slate-500 mt-1">
+                            Sesión iniciada con{" "}
+                            <strong className="text-brand-blue">
+                              {user.email}
+                            </strong>
+                          </p>
+                        </div>
+
+                        <div className="space-y-2.5 pt-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              goToCheckoutStep("fulfillment_payment")
+                            }
+                            className="w-full py-3.5 px-6 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-sm"
+                          >
+                            <span>Continuar a Envío y Pago</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => void logout()}
+                            className="w-full py-3 px-5 rounded-full border border-slate-200 hover:border-slate-300 bg-white text-slate-700 font-display font-bold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2"
+                          >
+                            <LogOut className="w-3.5 h-3.5" />
+                            <span>Cambiar de cuenta</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => goToCheckoutStep("review")}
+                            className="w-full py-2.5 text-xs font-bold text-slate-500 hover:text-[#181F26]"
+                          >
+                            ← Volver a revisar productos del carrito
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <AuthFormCard
+                        title="Inicia sesión para completar tu pedido"
+                        subtitle="Entra con tu cuenta, regístrate en segundos o accede con Google para asociar el seguimiento del envío a tu perfil."
+                        onSuccess={() => setStep("fulfillment_payment")}
+                      />
+                    )}
                   </div>
                 ) : null}
 
@@ -830,7 +958,7 @@ export function FullScreenCheckout() {
                     className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
                   >
                     <div className="lg:col-span-8 space-y-8">
-                      {/* Logged in user header */}
+                      {/* Logged in user header with quick step-back links */}
                       {user ? (
                         <div className="bg-white rounded-2xl border border-slate-200 px-5 py-4 flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-700">
@@ -843,9 +971,23 @@ export function FullScreenCheckout() {
                               )
                             </span>
                           </div>
-                          <span className="text-[11px] uppercase tracking-wider font-bold text-slate-400">
-                            Switch Skate Shop Bilbao
-                          </span>
+                          <div className="flex items-center gap-3 text-xs font-bold">
+                            <button
+                              type="button"
+                              onClick={() => goToCheckoutStep("auth")}
+                              className="text-brand-blue hover:underline"
+                            >
+                              Cambiar cuenta
+                            </button>
+                            <span className="text-slate-300">|</span>
+                            <button
+                              type="button"
+                              onClick={() => goToCheckoutStep("review")}
+                              className="text-slate-600 hover:text-[#181F26] hover:underline"
+                            >
+                              Editar carrito
+                            </button>
+                          </div>
                         </div>
                       ) : null}
 
@@ -1565,6 +1707,24 @@ export function FullScreenCheckout() {
                               shippingQuote.totalEur
                             )}`}
                       </button>
+
+                      <div className="flex items-center justify-between gap-2 pt-1 text-xs font-bold">
+                        <button
+                          type="button"
+                          onClick={handleStepBack}
+                          className="inline-flex items-center gap-1 text-slate-600 hover:text-[#181F26]"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>Paso anterior (Cuenta)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => goToCheckoutStep("review")}
+                          className="text-brand-blue hover:underline"
+                        >
+                          Volver a 1. Carrito
+                        </button>
+                      </div>
                     </div>
                   </form>
                 ) : null}
