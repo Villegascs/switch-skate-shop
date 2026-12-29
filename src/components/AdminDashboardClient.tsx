@@ -1997,6 +1997,12 @@ export function AdminDashboardClient({
                   <input
                     type="number"
                     min="0"
+                    inputMode="numeric"
+                    onKeyDown={(e) => {
+                      if (["e", "E", "+", "-", ".", ","].includes(e.key)) {
+                        e.preventDefault();
+                      }
+                    }}
                     required
                     value={editingProduct.stock ?? 10}
                     onChange={(e) =>
@@ -2016,6 +2022,12 @@ export function AdminDashboardClient({
                     type="number"
                     min="1"
                     max="5"
+                    inputMode="numeric"
+                    onKeyDown={(e) => {
+                      if (["e", "E", "+", "-", ".", ","].includes(e.key)) {
+                        e.preventDefault();
+                      }
+                    }}
                     value={editingProduct.stiffness_level ?? 4}
                     onChange={(e) =>
                       setEditingProduct({

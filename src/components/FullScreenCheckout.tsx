@@ -92,9 +92,9 @@ export function FullScreenCheckout() {
   const [floorDoor, setFloorDoor] = useState("");
   const [instructions, setInstructions] = useState("");
 
-  // Stripe card demo fields
-  const [cardNumber, setCardNumber] = useState("4242 •••• •••• 4242");
-  const [cardExpiry, setCardExpiry] = useState("08/29");
+  // Stripe card demo fields (digits only)
+  const [cardNumber, setCardNumber] = useState("4242424242424242");
+  const [cardExpiry, setCardExpiry] = useState("0829");
   const [cardCvc, setCardCvc] = useState("424");
 
   const [submitting, setSubmitting] = useState(false);
@@ -221,10 +221,11 @@ export function FullScreenCheckout() {
   );
 
   function handlePostalCodeChange(nextValue: string) {
-    setPostalCode(nextValue);
+    const digitsOnly = nextValue.replace(/\D/g, "");
+    setPostalCode(digitsOnly);
     setErrorMsg("");
     if (countryCode === "ES") {
-      const matched = lookupSpanishProvinceByPostalCode(nextValue.trim());
+      const matched = lookupSpanishProvinceByPostalCode(digitsOnly);
       if (matched && (!province || !provinceManuallyEdited)) {
         setProvince(matched.name);
       }
@@ -233,6 +234,7 @@ export function FullScreenCheckout() {
 
   function handleCountryChange(nextCountry: string) {
     setCountryCode(nextCountry);
+    setPostalCode((prev) => prev.replace(/\D/g, ""));
     setProvince("");
     setProvinceManuallyEdited(false);
     setErrorMsg("");
@@ -270,8 +272,10 @@ export function FullScreenCheckout() {
       return;
     }
 
-    if (customerPhone.replace(/\D/g, "").length < 6) {
-      setErrorMsg("Por favor introduce un número de teléfono válido.");
+    if (!/^\d{6,15}$/.test(customerPhone)) {
+      setErrorMsg(
+        "Por favor introduce un número de teléfono válido (solo dígitos numéricos, entre 6 y 15 números)."
+      );
       return;
     }
 
@@ -980,10 +984,17 @@ export function FullScreenCheckout() {
                             </label>
                             <input
                               type="tel"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              maxLength={15}
                               required
                               value={customerPhone}
-                              onChange={(e) => setCustomerPhone(e.target.value)}
-                              placeholder="+34 600 000 000"
+                              onChange={(e) =>
+                                setCustomerPhone(
+                                  e.target.value.replace(/\D/g, "")
+                                )
+                              }
+                              placeholder="600000000"
                               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
                             />
                           </div>
@@ -1058,8 +1069,10 @@ export function FullScreenCheckout() {
                                 </label>
                                 <input
                                   type="text"
+                                  inputMode="numeric"
+                                  pattern="[0-9]*"
                                   required
-                                  maxLength={countryCode === "ES" ? 5 : 12}
+                                  maxLength={countryCode === "ES" ? 5 : 10}
                                   value={postalCode}
                                   onChange={(e) =>
                                     handlePostalCodeChange(e.target.value)
@@ -1367,28 +1380,45 @@ export function FullScreenCheckout() {
                               <div className="sm:col-span-2">
                                 <input
                                   type="text"
+                                  inputMode="numeric"
+                                  pattern="[0-9]*"
+                                  maxLength={19}
                                   value={cardNumber}
                                   onChange={(e) =>
-                                    setCardNumber(e.target.value)
+                                    setCardNumber(
+                                      e.target.value.replace(/\D/g, "")
+                                    )
                                   }
-                                  placeholder="Número de tarjeta"
+                                  placeholder="Número de tarjeta (solo dígitos)"
                                   className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900"
                                 />
                               </div>
                               <div className="grid grid-cols-2 gap-2">
                                 <input
                                   type="text"
+                                  inputMode="numeric"
+                                  pattern="[0-9]*"
+                                  maxLength={4}
                                   value={cardExpiry}
                                   onChange={(e) =>
-                                    setCardExpiry(e.target.value)
+                                    setCardExpiry(
+                                      e.target.value.replace(/\D/g, "")
+                                    )
                                   }
-                                  placeholder="MM/AA"
+                                  placeholder="MMAA"
                                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
                                 />
                                 <input
                                   type="text"
+                                  inputMode="numeric"
+                                  pattern="[0-9]*"
+                                  maxLength={4}
                                   value={cardCvc}
-                                  onChange={(e) => setCardCvc(e.target.value)}
+                                  onChange={(e) =>
+                                    setCardCvc(
+                                      e.target.value.replace(/\D/g, "")
+                                    )
+                                  }
                                   placeholder="CVC"
                                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
                                 />

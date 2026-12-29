@@ -172,10 +172,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const phoneDigits = cleanPhone.replace(/\D/g, "");
-  if (phoneDigits.length < 6) {
+  if (!/^\d{6,15}$/.test(cleanPhone)) {
     return NextResponse.json(
-      { error: "Por favor indica un teléfono de contacto válido." },
+      {
+        error:
+          "El número de teléfono solo debe contener dígitos numéricos (entre 6 y 15 números).",
+      },
       { status: 400 }
     );
   }
@@ -192,6 +194,15 @@ export async function POST(req: NextRequest) {
         {
           error:
             "Completa todos los datos obligatorios de envío a domicilio (país, provincia, localidad, dirección y código postal).",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (!/^\d+$/.test(postal)) {
+      return NextResponse.json(
+        {
+          error: "El código postal solo debe contener dígitos numéricos.",
         },
         { status: 400 }
       );
