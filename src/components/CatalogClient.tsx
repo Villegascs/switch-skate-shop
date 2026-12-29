@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Search, SlidersHorizontal, Heart } from "lucide-react";
 import {
@@ -10,6 +10,7 @@ import {
 } from "@/lib/types";
 import { ProductCard } from "./ProductCard";
 import { useShop } from "@/context/ShopContext";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export function CatalogClient({
   products,
@@ -21,6 +22,7 @@ export function CatalogClient({
   initialFavoritesOnly?: boolean;
 }) {
   const { wishlist } = useShop();
+  const [liveProducts, setLiveProducts] = useState<Product[]>(products);
   const [category, setCategory] = useState<"all" | ProductCategory>(
     initialCategory &&
       ["skateboards", "gorros", "completos", "accesorios"].includes(
@@ -35,8 +37,50 @@ export function CatalogClient({
   );
   const [onlyFavs, setOnlyFavs] = useState(initialFavoritesOnly);
 
+  const refreshLiveProducts = useCallback(async () => {
+    try {
+      const res = await fetch("/api/products", { cache: "no-store" });
+      if (res.ok) {
+        const d = (await res.json()) as { products?: Product[] };
+        if (d.products) setLiveProducts(d.products);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    setLiveProducts(products);
+  }, [products]);
+
+  useEffect(() => {
+    const supabase = createSupabaseBrowserClient();
+    const channel = supabase
+      ? supabase
+          .channel("storefront-catalog-products")
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "products" },
+            () => {
+              void refreshLiveProducts();
+            }
+          )
+          .subscribe()
+      : null;
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refreshLiveProducts();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      if (channel && supabase) void supabase.removeChannel(channel);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [refreshLiveProducts]);
+
   const filtered = useMemo(() => {
-    return products
+    return liveProducts
       .filter((p) => {
         if (onlyFavs && !wishlist.includes(p.id)) return false;
         if (category !== "all" && p.category !== category) return false;
@@ -55,7 +99,7 @@ export function CatalogClient({
         if (sortBy === "price_desc") return b.price_eur - a.price_eur;
         return Number(b.featured) - Number(a.featured);
       });
-  }, [products, category, query, sortBy, onlyFavs, wishlist]);
+  }, [liveProducts, category, query, sortBy, onlyFavs, wishlist]);
 
   return (
     <div className="max-w-7xl mx-auto px-5 sm:px-8 py-12">
@@ -79,7 +123,7 @@ export function CatalogClient({
                 className="absolute inset-0 rounded-full bg-[#181F26]"
               />
             ) : null}
-            <span className="relative z-10">Todos ({products.length})</span>
+            <span className="relative z-10">Todos ({liveProducts.length})</span>
           </button>
           {(Object.keys(CATEGORY_LABELS) as ProductCategory[]).map((cat) => {
             const active = category === cat;

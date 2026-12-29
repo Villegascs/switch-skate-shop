@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
@@ -17,7 +17,6 @@ import {
   Megaphone,
   PackageCheck,
   Plus,
-  RefreshCw,
   Send,
   ShoppingBag,
   Trash2,
@@ -42,6 +41,7 @@ import {
 } from "@/lib/types";
 import { SkateProductVisual } from "./SkateProductVisual";
 import { useShop } from "@/context/ShopContext";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type AdminTab = "orders" | "inventory" | "customers";
 
@@ -113,34 +113,128 @@ export function AdminDashboardClient({
   const [newCustName, setNewCustName] = useState("");
   const [testingBot, setTestingBot] = useState(false);
   const [toast, setToast] = useState("");
+  const [isAutoSyncing, setIsAutoSyncing] = useState(false);
+  const prevOrdersCountRef = useRef(initialOrders.length);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  function notify(msg: string) {
+  const notify = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(""), 3500);
-  }
+  }, []);
 
-  async function refreshAllData() {
-    const [prodRes, ordRes, promoRes] = await Promise.all([
-      fetch("/api/products?all=1"),
-      fetch("/api/orders?scope=admin"),
-      fetch("/api/admin/promotions"),
-    ]);
-    if (prodRes.ok) {
-      const d = await prodRes.json();
-      setProducts(d.products);
-    }
-    if (ordRes.ok) {
-      const d = await ordRes.json();
-      setOrders(d.orders);
-      setBotLogs(d.botLogs || []);
-    }
-    if (promoRes.ok) {
-      const d = await promoRes.json();
-      setCustomers(d.customers);
-      setPromotions(d.promotions);
-    }
-    notify("Datos sincronizados");
-  }
+  const syncLiveStore = useCallback(
+    async (announceNewOrder = false) => {
+      setIsAutoSyncing(true);
+      try {
+        const [prodRes, ordRes, promoRes] = await Promise.all([
+          fetch("/api/products?all=1", { cache: "no-store" }),
+          fetch("/api/orders?scope=admin", { cache: "no-store" }),
+          fetch("/api/admin/promotions", { cache: "no-store" }),
+        ]);
+        if (prodRes.ok) {
+          const d = await prodRes.json();
+          setProducts(d.products);
+        }
+        if (ordRes.ok) {
+          const d = await ordRes.json();
+          const nextOrders = (d.orders || []) as Order[];
+          if (
+            announceNewOrder &&
+            nextOrders.length > prevOrdersCountRef.current
+          ) {
+            notify(
+              `🛹 ¡Nueva orden #${nextOrders[0]?.order_number || ""} recibida en vivo!`
+            );
+          }
+          prevOrdersCountRef.current = nextOrders.length;
+          setOrders(nextOrders);
+          setBotLogs(d.botLogs || []);
+        }
+        if (promoRes.ok) {
+          const d = await promoRes.json();
+          setCustomers(d.customers);
+          setPromotions(d.promotions);
+        }
+      } catch {
+        // ignore transient network blip
+      } finally {
+        setIsAutoSyncing(false);
+      }
+    },
+    [notify]
+  );
+
+  // Automatic real-time synchronization (Supabase Realtime WebSockets + focus + heartbeat)
+  useEffect(() => {
+    const scheduleDebouncedSync = (isOrderEvent = false) => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = setTimeout(() => {
+        void syncLiveStore(isOrderEvent);
+      }, 250);
+    };
+
+    const supabase = createSupabaseBrowserClient();
+    const channel = supabase
+      ? supabase
+          .channel("admin-realtime-backoffice")
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "orders" },
+            (payload) => scheduleDebouncedSync(payload.eventType === "INSERT")
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "order_items" },
+            () => scheduleDebouncedSync(false)
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "products" },
+            () => scheduleDebouncedSync(false)
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "customers" },
+            () => scheduleDebouncedSync(false)
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "promotions_log" },
+            () => scheduleDebouncedSync(false)
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "bot_logs" },
+            () => scheduleDebouncedSync(false)
+          )
+          .subscribe()
+      : null;
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        void syncLiveStore(true);
+      }
+    };
+
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void syncLiveStore(true);
+      }
+    }, 12000);
+
+    return () => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      if (channel && supabase) {
+        void supabase.removeChannel(channel);
+      }
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      clearInterval(intervalId);
+    };
+  }, [syncLiveStore]);
 
   // KPIs
   const totalRevenueEur = orders
@@ -337,6 +431,14 @@ export function AdminDashboardClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+            </span>
+            <span>{isAutoSyncing ? "Sincronizando..." : "En vivo"}</span>
+          </div>
+
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white border border-slate-200 hover:border-slate-300 text-xs font-bold uppercase tracking-wider text-slate-700 shadow-sm"
@@ -344,15 +446,6 @@ export function AdminDashboardClient({
             <ExternalLink className="w-3.5 h-3.5" />
             Ver tienda
           </Link>
-
-          <button
-            type="button"
-            onClick={() => void refreshAllData()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white border border-slate-200 hover:border-slate-300 text-xs font-bold uppercase tracking-wider text-slate-700 shadow-sm"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Sincronizar datos
-          </button>
 
           <button
             type="button"
@@ -492,6 +585,21 @@ export function AdminDashboardClient({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Orders List (8 cols) */}
           <div className="lg:col-span-8 space-y-4">
+            {orders.length === 0 ? (
+              <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center shadow-sm space-y-3">
+                <div className="w-14 h-14 rounded-2xl bg-sky-50 text-brand-blue flex items-center justify-center mx-auto">
+                  <PackageCheck className="w-7 h-7" />
+                </div>
+                <h3 className="font-display font-black text-base uppercase text-[#181F26]">
+                  Esperando órdenes en tiempo real
+                </h3>
+                <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+                  La sincronización automática está activa. En cuanto un cliente
+                  complete un pedido en la tienda, aparecerá aquí al instante
+                  sin tocar ningún botón.
+                </p>
+              </div>
+            ) : null}
             {orders.map((order) => (
               <div
                 key={order.id}

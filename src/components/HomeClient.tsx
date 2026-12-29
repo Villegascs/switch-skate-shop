@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, Info, Sparkles, X } from "lucide-react";
 import { Product, ProductCategory } from "@/lib/types";
 import { ProductCard } from "./ProductCard";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   HeroSkaterFaceBadge,
   PeaceHandsSticker,
@@ -53,14 +54,57 @@ const LOOKBOOK_ITEMS = [
 ];
 
 export function HomeClient({ products }: { products: Product[] }) {
+  const [liveProducts, setLiveProducts] = useState<Product[]>(products);
   const [activeFilter, setActiveFilter] = useState<"all" | ProductCategory>("all");
   const [pageIdx, setPageIdx] = useState(0);
   const [activeLookInfo, setActiveLookInfo] = useState<string | null>(null);
 
+  const refreshLiveProducts = useCallback(async () => {
+    try {
+      const res = await fetch("/api/products", { cache: "no-store" });
+      if (res.ok) {
+        const d = (await res.json()) as { products?: Product[] };
+        if (d.products) setLiveProducts(d.products);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    setLiveProducts(products);
+  }, [products]);
+
+  useEffect(() => {
+    const supabase = createSupabaseBrowserClient();
+    const channel = supabase
+      ? supabase
+          .channel("storefront-home-products")
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "products" },
+            () => {
+              void refreshLiveProducts();
+            }
+          )
+          .subscribe()
+      : null;
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refreshLiveProducts();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      if (channel && supabase) void supabase.removeChannel(channel);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [refreshLiveProducts]);
+
   const filteredProducts = useMemo(() => {
-    if (activeFilter === "all") return products;
-    return products.filter((p) => p.category === activeFilter);
-  }, [products, activeFilter]);
+    if (activeFilter === "all") return liveProducts;
+    return liveProducts.filter((p) => p.category === activeFilter);
+  }, [liveProducts, activeFilter]);
 
   const pageSize = 4;
   const maxPage = Math.max(0, Math.ceil(filteredProducts.length / pageSize) - 1);
@@ -205,7 +249,7 @@ export function HomeClient({ products }: { products: Product[] }) {
               href="/productos"
               className="text-xs font-display font-bold uppercase tracking-wider text-brand-blue hover:underline mr-2"
             >
-              Ver todos ({products.length})
+              Ver todos ({liveProducts.length})
             </Link>
             <button
               type="button"
