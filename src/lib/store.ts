@@ -9,8 +9,11 @@ import {
   BotNotificationLog,
   ContactMessage,
   LookbookItem,
+  ShippingZone,
+  ShippingMethod,
   AuthUser,
   getProductGallery,
+  eurToCents,
 } from "./types";
 import {
   INITIAL_PRODUCTS,
@@ -20,6 +23,10 @@ import {
   INITIAL_BOT_LOGS,
   INITIAL_LOOKBOOK,
 } from "./seed-data";
+import {
+  INITIAL_SHIPPING_METHODS,
+  INITIAL_SHIPPING_ZONES,
+} from "./shipping/defaults";
 import {
   createSupabaseAdminClient,
   createSupabaseServerClient,
@@ -37,6 +44,8 @@ interface LocalDatabase {
   botLogs: BotNotificationLog[];
   contacts: ContactMessage[];
   lookbook?: LookbookItem[];
+  shippingZones?: ShippingZone[];
+  shippingMethods?: ShippingMethod[];
   demoUsers: Array<AuthUser & { passwordHash?: string }>;
 }
 
@@ -61,6 +70,8 @@ function ensureLocalDb(): LocalDatabase {
         botLogs: INITIAL_BOT_LOGS,
         contacts: [],
         lookbook: INITIAL_LOOKBOOK,
+        shippingZones: INITIAL_SHIPPING_ZONES,
+        shippingMethods: INITIAL_SHIPPING_METHODS,
         demoUsers: [
           {
             id: "admin-demo-1",
@@ -78,6 +89,8 @@ function ensureLocalDb(): LocalDatabase {
 
     const raw = fs.readFileSync(DATA_FILE, "utf-8");
     const parsed = JSON.parse(raw) as LocalDatabase;
+    if (!parsed.shippingZones) parsed.shippingZones = [...INITIAL_SHIPPING_ZONES];
+    if (!parsed.shippingMethods) parsed.shippingMethods = [...INITIAL_SHIPPING_METHODS];
     memoryFallbackDb = parsed;
     return parsed;
   } catch {
@@ -89,6 +102,8 @@ function ensureLocalDb(): LocalDatabase {
         promotions: [...INITIAL_PROMOTIONS],
         botLogs: [...INITIAL_BOT_LOGS],
         contacts: [],
+        shippingZones: [...INITIAL_SHIPPING_ZONES],
+        shippingMethods: [...INITIAL_SHIPPING_METHODS],
         demoUsers: [],
       };
     }
@@ -134,6 +149,9 @@ export async function getProducts(includeInactive = false): Promise<Product[]> {
           compare_at_eur: row.compare_at_eur ? Number(row.compare_at_eur) : null,
           images: gallery,
           image_url: gallery[0] ?? row.image_url ?? "",
+          is_bulky: Boolean(row.is_bulky ?? false),
+          bulky_surcharge_cents: Number(row.bulky_surcharge_cents ?? 0),
+          shipping_restricted: Boolean(row.shipping_restricted ?? false),
         };
       }) as Product[];
     }
@@ -200,6 +218,12 @@ export async function upsertProduct(
         input.deck_variant ??
         (input.category === "gorros" ? "beanie-mint" : "kind-chaos"),
       tags: input.tags ?? [],
+      is_bulky: Boolean(input.is_bulky ?? false),
+      bulky_surcharge_cents: Math.max(
+        0,
+        Math.round(Number(input.bulky_surcharge_cents ?? 0))
+      ),
+      shipping_restricted: Boolean(input.shipping_restricted ?? false),
       updated_at: new Date().toISOString(),
     };
 
@@ -217,6 +241,9 @@ export async function upsertProduct(
         compare_at_eur: data.compare_at_eur ? Number(data.compare_at_eur) : null,
         images: savedGallery,
         image_url: savedGallery[0] ?? "",
+        is_bulky: Boolean(data.is_bulky ?? false),
+        bulky_surcharge_cents: Number(data.bulky_surcharge_cents ?? 0),
+        shipping_restricted: Boolean(data.shipping_restricted ?? false),
       } as Product;
     }
     console.error("Supabase upsertProduct error:", error);
@@ -239,6 +266,21 @@ export async function upsertProduct(
       ),
       images: cleanGallery,
       image_url: primaryImageUrl,
+      is_bulky: Boolean(input.is_bulky ?? db.products[existingIdx].is_bulky),
+      bulky_surcharge_cents: Math.max(
+        0,
+        Math.round(
+          Number(
+            input.bulky_surcharge_cents ??
+              db.products[existingIdx].bulky_surcharge_cents ??
+              0
+          )
+        )
+      ),
+      shipping_restricted: Boolean(
+        input.shipping_restricted ??
+          db.products[existingIdx].shipping_restricted
+      ),
     };
     db.products[existingIdx] = updated;
     saveLocalDb(db);
@@ -267,6 +309,12 @@ export async function upsertProduct(
       input.deck_variant ||
       (input.category === "gorros" ? "beanie-mint" : "kind-chaos"),
     tags: input.tags || ["Nuevo Drop"],
+    is_bulky: Boolean(input.is_bulky ?? false),
+    bulky_surcharge_cents: Math.max(
+      0,
+      Math.round(Number(input.bulky_surcharge_cents ?? 0))
+    ),
+    shipping_restricted: Boolean(input.shipping_restricted ?? false),
     created_at: new Date().toISOString(),
   };
 
@@ -284,6 +332,244 @@ export async function deleteProductById(id: string): Promise<boolean> {
 
   const db = ensureLocalDb();
   db.products = db.products.filter((p) => p.id !== id);
+  saveLocalDb(db);
+  return true;
+}
+
+// ==========================================
+// ZONAS Y MÉTODOS DE ENVÍO (BILBAO / ESPAÑA)
+// ==========================================
+export async function getShippingZones(): Promise<ShippingZone[]> {
+  const supabase = await getDbSupabase();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("shipping_zones")
+      .select("*")
+      .order("sort_order", { ascending: true });
+
+    if (!error && data && data.length > 0) {
+      return data.map((z) => ({
+        ...z,
+        country_codes: Array.isArray(z.country_codes) ? z.country_codes : ["ES"],
+        postal_prefixes: Array.isArray(z.postal_prefixes)
+          ? z.postal_prefixes
+          : [],
+        enabled: Boolean(z.enabled),
+        sort_order: Number(z.sort_order ?? 0),
+      })) as ShippingZone[];
+    }
+  }
+
+  const db = ensureLocalDb();
+  return db.shippingZones && db.shippingZones.length > 0
+    ? db.shippingZones
+    : INITIAL_SHIPPING_ZONES;
+}
+
+export async function upsertShippingZone(
+  input: Partial<ShippingZone> & { name: string; code: string }
+): Promise<ShippingZone> {
+  const id =
+    input.id ||
+    `zone-${input.code
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "")}`;
+
+  const payload = {
+    id,
+    code: input.code.trim().toLowerCase(),
+    name: input.name.trim(),
+    country_codes: (input.country_codes ?? ["ES"]).map((c) =>
+      c.trim().toUpperCase()
+    ),
+    postal_prefixes: (input.postal_prefixes ?? []).map((p) => p.trim()),
+    enabled: Boolean(input.enabled ?? false),
+    blocked_message:
+      input.blocked_message?.trim() ??
+      `Actualmente no realizamos envíos a ${input.name.trim()}.`,
+    sort_order: Number(input.sort_order ?? 10),
+    updated_at: new Date().toISOString(),
+  };
+
+  const supabase = await getDbSupabase();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("shipping_zones")
+      .upsert(payload)
+      .select("*")
+      .single();
+
+    if (!error && data) {
+      return data as ShippingZone;
+    }
+    console.error("Supabase upsertShippingZone error:", error);
+  }
+
+  const db = ensureLocalDb();
+  const list = [...(db.shippingZones ?? INITIAL_SHIPPING_ZONES)];
+  const idx = list.findIndex((z) => z.id === id);
+  if (idx >= 0) {
+    list[idx] = { ...list[idx], ...payload };
+  } else {
+    list.push(payload);
+  }
+  db.shippingZones = list;
+  saveLocalDb(db);
+  return payload;
+}
+
+export async function deleteShippingZone(id: string): Promise<boolean> {
+  const supabase = await getDbSupabase();
+  if (supabase) {
+    const { error } = await supabase
+      .from("shipping_zones")
+      .delete()
+      .eq("id", id);
+    if (!error) return true;
+  }
+
+  const db = ensureLocalDb();
+  db.shippingZones = (db.shippingZones ?? INITIAL_SHIPPING_ZONES).filter(
+    (z) => z.id !== id
+  );
+  db.shippingMethods = (db.shippingMethods ?? INITIAL_SHIPPING_METHODS).filter(
+    (m) => m.zone_id !== id
+  );
+  saveLocalDb(db);
+  return true;
+}
+
+export async function getShippingMethods(): Promise<ShippingMethod[]> {
+  const supabase = await getDbSupabase();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("shipping_methods")
+      .select("*")
+      .order("sort_order", { ascending: true });
+
+    if (!error && data && data.length > 0) {
+      return data.map((m) => ({
+        ...m,
+        zone_id: m.zone_id ?? null,
+        price_cents: Number(m.price_cents ?? 0),
+        free_shipping_threshold_cents:
+          m.free_shipping_threshold_cents === null ||
+          m.free_shipping_threshold_cents === undefined
+            ? null
+            : Number(m.free_shipping_threshold_cents),
+        bulky_surcharge_cents: Number(m.bulky_surcharge_cents ?? 0),
+        allow_bulky: Boolean(m.allow_bulky ?? true),
+        enabled: Boolean(m.enabled),
+        sort_order: Number(m.sort_order ?? 0),
+      })) as ShippingMethod[];
+    }
+  }
+
+  const db = ensureLocalDb();
+  return db.shippingMethods && db.shippingMethods.length > 0
+    ? db.shippingMethods
+    : INITIAL_SHIPPING_METHODS;
+}
+
+export async function upsertShippingMethod(
+  input: Partial<ShippingMethod> & {
+    name: string;
+    code: string;
+    type: ShippingMethod["type"];
+  }
+): Promise<ShippingMethod> {
+  const id =
+    input.id ||
+    `method-${input.code
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "")}-${Date.now().toString().slice(-4)}`;
+
+  const payload = {
+    id,
+    zone_id: input.type === "pickup" ? null : input.zone_id || null,
+    code: input.code.trim().toLowerCase(),
+    type: input.type,
+    provider_code: input.provider_code ?? "manual",
+    name: input.name.trim(),
+    description: input.description?.trim() ?? "",
+    store_address:
+      input.type === "pickup"
+        ? input.store_address?.trim() ||
+          "Switch Skate Shop Bilbao — Casco Viejo, 48005 Bilbao, Bizkaia"
+        : "",
+    price_cents: Math.max(0, Math.round(Number(input.price_cents ?? 0))),
+    free_shipping_threshold_cents:
+      input.free_shipping_threshold_cents === null ||
+      input.free_shipping_threshold_cents === undefined ||
+      Number.isNaN(Number(input.free_shipping_threshold_cents))
+        ? null
+        : Math.max(
+            0,
+            Math.round(Number(input.free_shipping_threshold_cents))
+          ),
+    bulky_surcharge_cents: Math.max(
+      0,
+      Math.round(Number(input.bulky_surcharge_cents ?? 0))
+    ),
+    allow_bulky: input.allow_bulky !== undefined ? Boolean(input.allow_bulky) : true,
+    estimated_days_label:
+      input.estimated_days_label?.trim() || "2-5 días laborables",
+    enabled: input.enabled !== undefined ? Boolean(input.enabled) : true,
+    sort_order: Number(input.sort_order ?? 10),
+    updated_at: new Date().toISOString(),
+  };
+
+  const supabase = await getDbSupabase();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("shipping_methods")
+      .upsert(payload)
+      .select("*")
+      .single();
+
+    if (!error && data) {
+      return {
+        ...data,
+        price_cents: Number(data.price_cents),
+        free_shipping_threshold_cents:
+          data.free_shipping_threshold_cents === null
+            ? null
+            : Number(data.free_shipping_threshold_cents),
+        bulky_surcharge_cents: Number(data.bulky_surcharge_cents ?? 0),
+      } as ShippingMethod;
+    }
+    console.error("Supabase upsertShippingMethod error:", error);
+  }
+
+  const db = ensureLocalDb();
+  const list = [...(db.shippingMethods ?? INITIAL_SHIPPING_METHODS)];
+  const idx = list.findIndex((m) => m.id === id);
+  if (idx >= 0) {
+    list[idx] = { ...list[idx], ...payload };
+  } else {
+    list.push(payload);
+  }
+  db.shippingMethods = list;
+  saveLocalDb(db);
+  return payload;
+}
+
+export async function deleteShippingMethod(id: string): Promise<boolean> {
+  const supabase = await getDbSupabase();
+  if (supabase) {
+    const { error } = await supabase
+      .from("shipping_methods")
+      .delete()
+      .eq("id", id);
+    if (!error) return true;
+  }
+
+  const db = ensureLocalDb();
+  db.shippingMethods = (db.shippingMethods ?? INITIAL_SHIPPING_METHODS).filter(
+    (m) => m.id !== id
+  );
   saveLocalDb(db);
   return true;
 }
@@ -418,8 +704,50 @@ export async function upsertCustomerRecord(input: {
 }
 
 // ==========================================
-// ÓRDENES
+// ÓRDENES (CON SNAPSHOT INMUTABLE Y SEGUIMIENTO)
 // ==========================================
+function normalizeDbOrder(o: Record<string, unknown>): Order {
+  const subtotalEur = Number(o.subtotal_eur ?? 0);
+  const shippingEur = Number(o.shipping_eur ?? 0);
+  const discountEur = Number(o.discount_eur ?? 0);
+  const totalEur = Number(o.total_eur ?? 0);
+  const rawItems = Array.isArray(o.items) ? o.items : [];
+
+  return {
+    ...(o as unknown as Order),
+    shipping_status:
+      (o.shipping_status as Order["shipping_status"]) || "pending_preparation",
+    subtotal_eur: subtotalEur,
+    shipping_eur: shippingEur,
+    discount_eur: discountEur,
+    total_eur: totalEur,
+    subtotal_cents:
+      typeof o.subtotal_cents === "number"
+        ? o.subtotal_cents
+        : eurToCents(subtotalEur),
+    discount_cents:
+      typeof o.discount_cents === "number"
+        ? o.discount_cents
+        : eurToCents(discountEur),
+    shipping_cost_cents:
+      typeof o.shipping_cost_cents === "number"
+        ? o.shipping_cost_cents
+        : eurToCents(shippingEur),
+    total_cents:
+      typeof o.total_cents === "number"
+        ? o.total_cents
+        : eurToCents(totalEur),
+    carrier_name: String(o.carrier_name ?? ""),
+    tracking_number: String(o.tracking_number ?? ""),
+    tracking_url: String(o.tracking_url ?? ""),
+    items: rawItems.map((it: Record<string, unknown>) => ({
+      ...it,
+      unit_price_eur: Number(it.unit_price_eur),
+      line_total_eur: Number(it.line_total_eur),
+    })) as Order["items"],
+  };
+}
+
 export async function getOrders(): Promise<Order[]> {
   const supabase = await getDbSupabase();
   if (supabase) {
@@ -429,23 +757,30 @@ export async function getOrders(): Promise<Order[]> {
       .order("created_at", { ascending: false });
 
     if (!error && data) {
-      return data.map((o) => ({
-        ...o,
-        subtotal_eur: Number(o.subtotal_eur),
-        shipping_eur: Number(o.shipping_eur),
-        discount_eur: Number(o.discount_eur),
-        total_eur: Number(o.total_eur),
-        items: (o.items || []).map((it: Record<string, unknown>) => ({
-          ...it,
-          unit_price_eur: Number(it.unit_price_eur),
-          line_total_eur: Number(it.line_total_eur),
-        })),
-      })) as Order[];
+      return data.map((o) => normalizeDbOrder(o as Record<string, unknown>));
     }
   }
 
   const db = ensureLocalDb();
   return db.orders;
+}
+
+export async function getOrderById(orderId: string): Promise<Order | null> {
+  const supabase = await getDbSupabase();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("orders")
+      .select("*, items:order_items(*)")
+      .eq("id", orderId)
+      .maybeSingle();
+
+    if (!error && data) {
+      return normalizeDbOrder(data as Record<string, unknown>);
+    }
+  }
+
+  const db = ensureLocalDb();
+  return db.orders.find((o) => o.id === orderId) ?? null;
 }
 
 export async function createOrderRecord(
@@ -458,7 +793,9 @@ export async function createOrderRecord(
     email: orderInput.customer_email,
     full_name: orderInput.customer_name,
     phone: orderInput.customer_phone,
-    city: orderInput.shipping_address?.city || "",
+    city:
+      orderInput.shipping_address?.city ||
+      (orderInput.fulfillment_method === "pickup" ? "Bilbao" : ""),
     orderAmountEur: orderInput.total_eur,
   });
 
@@ -478,10 +815,31 @@ export async function createOrderRecord(
         payment_method: orderInput.payment_method,
         payment_status: orderInput.payment_status,
         order_status: orderInput.order_status,
+        shipping_status: orderInput.shipping_status ?? "pending_preparation",
+        shipping_zone_code: orderInput.shipping_zone_code ?? "",
+        shipping_zone_name: orderInput.shipping_zone_name ?? "",
+        shipping_method_id: orderInput.shipping_method_id ?? null,
+        shipping_method_name: orderInput.shipping_method_name ?? "",
+        shipping_provider_code: orderInput.shipping_provider_code ?? "manual",
+        shipping_estimated_days: orderInput.shipping_estimated_days ?? "",
+        subtotal_cents:
+          orderInput.subtotal_cents ?? eurToCents(orderInput.subtotal_eur),
+        discount_cents:
+          orderInput.discount_cents ?? eurToCents(orderInput.discount_eur),
+        shipping_base_cents:
+          orderInput.shipping_base_cents ?? eurToCents(orderInput.shipping_eur),
+        shipping_bulky_surcharge_cents:
+          orderInput.shipping_bulky_surcharge_cents ?? 0,
+        shipping_cost_cents:
+          orderInput.shipping_cost_cents ?? eurToCents(orderInput.shipping_eur),
+        total_cents: orderInput.total_cents ?? eurToCents(orderInput.total_eur),
         subtotal_eur: orderInput.subtotal_eur,
         shipping_eur: orderInput.shipping_eur,
         discount_eur: orderInput.discount_eur,
         total_eur: orderInput.total_eur,
+        carrier_name: orderInput.carrier_name ?? "",
+        tracking_number: orderInput.tracking_number ?? "",
+        tracking_url: orderInput.tracking_url ?? "",
         promo_code: orderInput.promo_code ?? null,
         notes: orderInput.notes,
         email_sent: orderInput.email_sent,
@@ -503,14 +861,10 @@ export async function createOrderRecord(
       // trg_decrement_product_stock decrements products.stock automatically on insert
       await supabase.from("order_items").insert(itemsToInsert);
 
-      return {
-        ...createdOrder,
-        subtotal_eur: Number(createdOrder.subtotal_eur),
-        shipping_eur: Number(createdOrder.shipping_eur),
-        discount_eur: Number(createdOrder.discount_eur),
-        total_eur: Number(createdOrder.total_eur),
+      return normalizeDbOrder({
+        ...(createdOrder as Record<string, unknown>),
         items: orderInput.items,
-      } as Order;
+      });
     }
     console.error("Supabase createOrderRecord error:", error);
   }
@@ -541,19 +895,38 @@ export async function createOrderRecord(
 
 export async function updateOrderStatus(
   orderId: string,
-  updates: Partial<Pick<Order, "order_status" | "payment_status">>
+  updates: Partial<
+    Pick<
+      Order,
+      | "order_status"
+      | "payment_status"
+      | "shipping_status"
+      | "carrier_name"
+      | "tracking_number"
+      | "tracking_url"
+      | "shipped_at"
+      | "delivered_at"
+      | "email_sent"
+      | "bot_notified"
+    >
+  >
 ): Promise<Order | null> {
+  const payload = {
+    ...updates,
+    updated_at: new Date().toISOString(),
+  };
+
   const supabase = await getDbSupabase();
   if (supabase) {
     const { data, error } = await supabase
       .from("orders")
-      .update(updates)
+      .update(payload)
       .eq("id", orderId)
       .select("*, items:order_items(*)")
       .single();
 
     if (!error && data) {
-      return data as Order;
+      return normalizeDbOrder(data as Record<string, unknown>);
     }
   }
 
@@ -561,7 +934,7 @@ export async function updateOrderStatus(
   const idx = db.orders.findIndex((o) => o.id === orderId);
   if (idx < 0) return null;
 
-  db.orders[idx] = { ...db.orders[idx], ...updates };
+  db.orders[idx] = { ...db.orders[idx], ...payload };
   saveLocalDb(db);
   return db.orders[idx];
 }
@@ -739,7 +1112,10 @@ export async function upsertLookbookItem(
   }
 
   const db = ensureLocalDb();
-  const list = db.lookbook && db.lookbook.length > 0 ? [...db.lookbook] : [...INITIAL_LOOKBOOK];
+  const list =
+    db.lookbook && db.lookbook.length > 0
+      ? [...db.lookbook]
+      : [...INITIAL_LOOKBOOK];
   const idx = input.id ? list.findIndex((i) => i.id === input.id) : -1;
 
   if (idx >= 0) {
@@ -775,14 +1151,15 @@ export async function deleteLookbookItem(id: string): Promise<boolean> {
   }
 
   const db = ensureLocalDb();
-  const list = db.lookbook && db.lookbook.length > 0 ? db.lookbook : INITIAL_LOOKBOOK;
+  const list =
+    db.lookbook && db.lookbook.length > 0 ? db.lookbook : INITIAL_LOOKBOOK;
   db.lookbook = list.filter((item) => item.id !== id);
   saveLocalDb(db);
   return true;
 }
 
 // ==========================================
-// DEMO AUTH USERS (CUANDO SUPABASE NO TIENE KEYS AÚN)
+// DEMO AUTH USERS (FALLBACK LOCAL)
 // ==========================================
 export function authenticateOrRegisterDemoUser(params: {
   mode: "login" | "signup" | "google";

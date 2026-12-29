@@ -1,12 +1,75 @@
 export type ProductCategory = "skateboards" | "gorros" | "completos" | "accesorios";
 
-export type FulfillmentMethod = "delivery" | "pickup" | "national_shipping";
+export type FulfillmentMethod =
+  | "pickup"
+  | "home_shipping"
+  | "delivery"
+  | "national_shipping";
 
 export type PaymentMethod = "stripe" | "paypal" | "cash";
 
-export type PaymentStatus = "pending" | "paid" | "cash_on_delivery" | "failed" | "refunded";
+export type PaymentStatus =
+  | "pending"
+  | "paid"
+  | "cash_on_delivery"
+  | "failed"
+  | "refunded";
 
-export type OrderStatus = "new" | "preparing" | "ready" | "shipped" | "completed" | "cancelled";
+export type OrderStatus =
+  | "new"
+  | "preparing"
+  | "ready"
+  | "shipped"
+  | "completed"
+  | "cancelled";
+
+export type ShippingStatus =
+  | "pending_preparation"
+  | "preparing"
+  | "shipped"
+  | "delivered"
+  | "ready_for_pickup"
+  | "picked_up"
+  | "cancelled";
+
+export type ShippingProviderCode =
+  | "manual"
+  | "sendcloud"
+  | "correos_express"
+  | "seur"
+  | "mrw"
+  | "gls";
+
+export interface ShippingZone {
+  id: string;
+  code: string;
+  name: string;
+  country_codes: string[];
+  postal_prefixes: string[];
+  enabled: boolean;
+  blocked_message: string;
+  sort_order: number;
+  updated_at?: string;
+}
+
+export interface ShippingMethod {
+  id: string;
+  zone_id: string | null;
+  code: string;
+  type: "pickup" | "home_delivery";
+  provider_code: ShippingProviderCode;
+  name: string;
+  description: string;
+  store_address: string;
+  price_cents: number;
+  free_shipping_threshold_cents: number | null;
+  bulky_surcharge_cents: number;
+  allow_bulky: boolean;
+  estimated_days_label: string;
+  enabled: boolean;
+  sort_order: number;
+  updated_at?: string;
+}
 
 export interface Product {
   id: string;
@@ -18,14 +81,17 @@ export interface Product {
   price_eur: number;
   compare_at_eur?: number | null;
   stock: number;
-  stiffness_level: number; // 1 to 5 dots shown on card like the reference
-  spec_label: string; // e.g. "POP / RIGIDEZ" or "ABRIGO / FIT"
+  stiffness_level: number;
+  spec_label: string;
   featured: boolean;
   active: boolean;
   image_url: string;
   images?: string[];
   deck_variant: string;
   tags: string[];
+  is_bulky?: boolean;
+  bulky_surcharge_cents?: number;
+  shipping_restricted?: boolean;
   created_at: string;
 }
 
@@ -58,10 +124,16 @@ export interface Customer {
 }
 
 export interface ShippingAddress {
-  address_line?: string;
-  city?: string;
-  postal_code?: string;
+  full_name?: string;
+  phone?: string;
+  country_code?: string;
+  country_name?: string;
   province?: string;
+  city?: string;
+  address_line?: string;
+  floor_door?: string;
+  instructions?: string;
+  postal_code?: string;
   pickup_store?: string;
   reference?: string;
 }
@@ -76,6 +148,14 @@ export interface OrderItem {
   line_total_eur: number;
 }
 
+export type NotificationDeliveryMode =
+  | "resend"
+  | "telegram"
+  | "not_configured"
+  | "failed"
+  | "demo_preview"
+  | "demo_log";
+
 export interface Order {
   id: string;
   order_number: string;
@@ -89,18 +169,37 @@ export interface Order {
   payment_method: PaymentMethod;
   payment_status: PaymentStatus;
   order_status: OrderStatus;
+  shipping_status: ShippingStatus;
+  shipping_zone_code?: string;
+  shipping_zone_name?: string;
+  shipping_method_id?: string | null;
+  shipping_method_name?: string;
+  shipping_provider_code?: ShippingProviderCode;
+  shipping_estimated_days?: string;
+  subtotal_cents?: number;
+  discount_cents?: number;
+  shipping_base_cents?: number;
+  shipping_bulky_surcharge_cents?: number;
+  shipping_cost_cents?: number;
+  total_cents?: number;
   subtotal_eur: number;
   shipping_eur: number;
   discount_eur: number;
   total_eur: number;
+  carrier_name?: string;
+  tracking_number?: string;
+  tracking_url?: string;
+  shipped_at?: string | null;
+  delivered_at?: string | null;
   promo_code?: string | null;
   notes: string;
   email_sent: boolean;
-  email_mode?: "resend" | "demo_preview";
+  email_mode?: "resend" | "not_configured" | "failed" | "demo_preview";
   bot_notified: boolean;
-  bot_mode?: "telegram" | "demo_log";
+  bot_mode?: "telegram" | "not_configured" | "failed" | "demo_log";
   items: OrderItem[];
   created_at: string;
+  updated_at?: string;
 }
 
 export interface PromotionCampaign {
@@ -144,6 +243,16 @@ export interface LookbookItem {
   sort_order: number;
 }
 
+export function eurToCents(eurAmount: number): number {
+  if (!Number.isFinite(eurAmount)) return 0;
+  return Math.round(Number(eurAmount) * 100);
+}
+
+export function centsToEur(centsAmount: number): number {
+  if (!Number.isFinite(centsAmount)) return 0;
+  return Number((Math.round(centsAmount) / 100).toFixed(2));
+}
+
 export function isUploadedProductImage(url?: string | null): url is string {
   if (!url) return false;
   return (
@@ -172,6 +281,10 @@ export function formatEur(amount: number): string {
   }).format(amount);
 }
 
+export function formatCents(cents: number): string {
+  return formatEur(centsToEur(cents));
+}
+
 export const CATEGORY_LABELS: Record<ProductCategory, string> = {
   skateboards: "Skateboards",
   gorros: "Gorros Skater",
@@ -180,15 +293,24 @@ export const CATEGORY_LABELS: Record<ProductCategory, string> = {
 };
 
 export const FULFILLMENT_LABELS: Record<FulfillmentMethod, string> = {
-  delivery: "Delivery Local (Express)",
-  pickup: "Pickup en Tienda",
-  national_shipping: "Envío Nacional (24/48h)",
+  pickup: "Recogida en tienda (Bilbao)",
+  home_shipping: "Envío a domicilio",
+  delivery: "Entrega local",
+  national_shipping: "Envío nacional",
 };
 
 export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   stripe: "Tarjeta / Stripe",
   paypal: "PayPal",
-  cash: "Efectivo al recibir / retirar",
+  cash: "Efectivo en tienda (Bilbao)",
+};
+
+export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
+  pending: "Pendiente de pago",
+  paid: "Pagado",
+  cash_on_delivery: "Pago en tienda / entrega",
+  failed: "Pago fallido",
+  refunded: "Reembolsado",
 };
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
@@ -198,4 +320,23 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   shipped: "Enviada",
   completed: "Completada",
   cancelled: "Cancelada",
+};
+
+export const SHIPPING_STATUS_LABELS: Record<ShippingStatus, string> = {
+  pending_preparation: "Pendiente de preparación",
+  preparing: "Preparando",
+  shipped: "Enviado",
+  delivered: "Entregado",
+  ready_for_pickup: "Listo para recoger",
+  picked_up: "Recogido",
+  cancelled: "Cancelado",
+};
+
+export const SHIPPING_PROVIDER_LABELS: Record<ShippingProviderCode, string> = {
+  manual: "Tarifa Manual (Switch Skate Shop)",
+  sendcloud: "Sendcloud API (Preparado)",
+  correos_express: "Correos Express (Preparado)",
+  seur: "SEUR (Preparado)",
+  mrw: "MRW (Preparado)",
+  gls: "GLS Spain (Preparado)",
 };

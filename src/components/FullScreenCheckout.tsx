@@ -3,11 +3,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Banknote,
-  Bot,
   CheckCircle2,
+  Clock,
   CreditCard,
   Mail,
   MapPin,
@@ -22,18 +23,35 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { useShop } from "@/context/ShopContext";
 import {
-  FulfillmentMethod,
   FULFILLMENT_LABELS,
   Order,
   PaymentMethod,
   PAYMENT_LABELS,
+  SHIPPING_STATUS_LABELS,
+  ShippingMethod,
+  ShippingZone,
+  centsToEur,
+  eurToCents,
   formatEur,
 } from "@/lib/types";
+import {
+  INITIAL_SHIPPING_METHODS,
+  INITIAL_SHIPPING_ZONES,
+} from "@/lib/shipping/defaults";
+import {
+  CheckoutDeliveryMode,
+  calculateShippingQuote,
+} from "@/lib/shipping/calculator";
+import {
+  SPANISH_PROVINCE_LIST,
+  SUPPORTED_COUNTRIES,
+  lookupSpanishProvinceByPostalCode,
+} from "@/lib/shipping/spain-geography";
 import { SkateProductVisual } from "./SkateProductVisual";
 import { AuthFormCard } from "./AuthFormCard";
-import Link from "next/link";
 
 type CheckoutStep = "review" | "auth" | "fulfillment_payment" | "success";
 
@@ -46,26 +64,33 @@ export function FullScreenCheckout() {
     updateQuantity,
     removeFromCart,
     clearCart,
-    subtotalEur,
   } = useShop();
 
   const [step, setStep] = useState<CheckoutStep>("review");
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState<string>("");
-  const [fulfillment, setFulfillment] = useState<FulfillmentMethod>("delivery");
+
+  // Dynamic shipping configuration loaded from Supabase
+  const [zones, setZones] = useState<ShippingZone[]>(INITIAL_SHIPPING_ZONES);
+  const [methods, setMethods] = useState<ShippingMethod[]>(
+    INITIAL_SHIPPING_METHODS
+  );
+  const [deliveryMode, setDeliveryMode] =
+    useState<CheckoutDeliveryMode>("home_shipping");
+  const [selectedMethodId, setSelectedMethodId] = useState<string | null>(null);
   const [payment, setPayment] = useState<PaymentMethod>("stripe");
 
-  // Customer contact & shipping info
+  // Customer contact & home shipping fields
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
-  const [addressLine, setAddressLine] = useState("");
-  const [city, setCity] = useState("");
+  const [countryCode, setCountryCode] = useState("ES");
   const [postalCode, setPostalCode] = useState("");
   const [province, setProvince] = useState("");
-  const [pickupStore, setPickupStore] = useState(
-    "Switch Flagship Store - Centro Skatepark"
-  );
-  const [notes, setNotes] = useState("");
+  const [provinceManuallyEdited, setProvinceManuallyEdited] = useState(false);
+  const [city, setCity] = useState("");
+  const [addressLine, setAddressLine] = useState("");
+  const [floorDoor, setFloorDoor] = useState("");
+  const [instructions, setInstructions] = useState("");
 
   // Stripe card demo fields
   const [cardNumber, setCardNumber] = useState("4242 •••• •••• 4242");
@@ -78,6 +103,31 @@ export function FullScreenCheckout() {
   const [emailPreviewHtml, setEmailPreviewHtml] = useState<string>("");
   const [showEmailModal, setShowEmailModal] = useState(false);
 
+  // Load latest live shipping zones & rates whenever checkout opens
+  useEffect(() => {
+    if (!isCheckoutOpen) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/shipping", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          zones?: ShippingZone[];
+          methods?: ShippingMethod[];
+        };
+        if (!cancelled) {
+          if (data.zones && data.zones.length > 0) setZones(data.zones);
+          if (data.methods) setMethods(data.methods);
+        }
+      } catch {
+        // Keep seeded defaults if offline
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isCheckoutOpen]);
+
   // Sync customer name when user logs in
   useEffect(() => {
     if (user && !customerName) {
@@ -85,52 +135,115 @@ export function FullScreenCheckout() {
     }
   }, [user, customerName]);
 
-  // Reset step to review when re-opening (unless viewing a just-completed order)
+  // Reset step to review when re-opening after completing an order
   useEffect(() => {
     if (!isCheckoutOpen) {
-      setTimeout(() => {
+      const t = setTimeout(() => {
         if (completedOrder) {
           setCompletedOrder(null);
           setStep("review");
         }
       }, 250);
+      return () => clearTimeout(t);
     }
   }, [isCheckoutOpen, completedOrder]);
 
-  // Enforce rule: Efectivo ONLY allowed for pickup or delivery!
+  // Cash payment only available for Recogida en tienda (Bilbao)
   useEffect(() => {
-    if (fulfillment === "national_shipping" && payment === "cash") {
+    if (deliveryMode !== "pickup" && payment === "cash") {
       setPayment("stripe");
     }
-  }, [fulfillment, payment]);
+  }, [deliveryMode, payment]);
 
-  const discountEur = useMemo(() => {
+  // Exact integer-cent subtotal & discount calculation matching server
+  const subtotalCents = useMemo(
+    () =>
+      cart.reduce(
+        (acc, item) => acc + eurToCents(item.product.price_eur) * item.quantity,
+        0
+      ),
+    [cart]
+  );
+
+  const discountCents = useMemo(() => {
     if (!appliedPromo) return 0;
     const rate = appliedPromo === "SWITCH15" ? 0.15 : 0.1;
-    return Number((subtotalEur * rate).toFixed(2));
-  }, [appliedPromo, subtotalEur]);
+    return Math.round(subtotalCents * rate);
+  }, [appliedPromo, subtotalCents]);
 
-  const afterDiscount = Math.max(0, Number((subtotalEur - discountEur).toFixed(2)));
+  // Live quote calculation with postal code, zone, bulky surcharge & free shipping progress
+  const shippingQuote = useMemo(() => {
+    return calculateShippingQuote({
+      mode: deliveryMode,
+      items: cart.map((c) => ({ product: c.product, quantity: c.quantity })),
+      discountCents,
+      zones,
+      methods,
+      selectedMethodId,
+      destination:
+        deliveryMode === "home_shipping"
+          ? {
+              countryCode,
+              postalCode,
+              province,
+            }
+          : undefined,
+    });
+  }, [
+    deliveryMode,
+    cart,
+    discountCents,
+    zones,
+    methods,
+    selectedMethodId,
+    countryCode,
+    postalCode,
+    province,
+  ]);
 
-  const shippingEur = useMemo(() => {
-    if (step === "review" || step === "auth") return 0;
-    if (fulfillment === "pickup") return 0;
-    if (fulfillment === "delivery") return afterDiscount >= 100 ? 0 : 4.5;
-    return afterDiscount >= 120 ? 0 : 6.9;
-  }, [step, fulfillment, afterDiscount]);
+  const activePickupMethod = useMemo(
+    () =>
+      methods.find((m) => m.type === "pickup" && m.enabled) || null,
+    [methods]
+  );
 
-  const totalEur = Number((afterDiscount + shippingEur).toFixed(2));
+  const activePeninsulaMethod = useMemo(
+    () =>
+      methods.find(
+        (m) =>
+          m.type === "home_delivery" &&
+          m.enabled &&
+          m.code === "peninsula_standard"
+      ) ||
+      methods.find((m) => m.type === "home_delivery" && m.enabled) ||
+      null,
+    [methods]
+  );
+
+  function handlePostalCodeChange(nextValue: string) {
+    setPostalCode(nextValue);
+    setErrorMsg("");
+    if (countryCode === "ES") {
+      const matched = lookupSpanishProvinceByPostalCode(nextValue.trim());
+      if (matched && (!province || !provinceManuallyEdited)) {
+        setProvince(matched.name);
+      }
+    }
+  }
+
+  function handleCountryChange(nextCountry: string) {
+    setCountryCode(nextCountry);
+    setProvince("");
+    setProvinceManuallyEdited(false);
+    setErrorMsg("");
+  }
 
   function handleApplyPromo(e: React.FormEvent) {
     e.preventDefault();
     const code = promoInput.trim().toUpperCase();
     if (!code) return;
-    if (["NEWSKATER", "SWITCH10", "SWITCH15"].includes(code)) {
-      setAppliedPromo(code);
-      setErrorMsg("");
-    } else {
-      setAppliedPromo(code); // Also checked server-side against admin promotions
-    }
+    setAppliedPromo(code);
+    setErrorMsg("");
   }
 
   function handleProceedToPayClick() {
@@ -152,24 +265,48 @@ export function FullScreenCheckout() {
       return;
     }
 
-    if (
-      (fulfillment === "delivery" || fulfillment === "national_shipping") &&
-      (!addressLine.trim() || !city.trim())
-    ) {
-      setErrorMsg("Por favor ingresa tu dirección y ciudad para la entrega.");
+    if (!customerName.trim() || customerName.trim().length < 2) {
+      setErrorMsg("Por favor introduce tu nombre y apellidos.");
+      return;
+    }
+
+    if (customerPhone.replace(/\D/g, "").length < 6) {
+      setErrorMsg("Por favor introduce un número de teléfono válido.");
+      return;
+    }
+
+    if (deliveryMode === "home_shipping") {
+      if (
+        !addressLine.trim() ||
+        !city.trim() ||
+        !postalCode.trim() ||
+        (countryCode === "ES" && !province.trim())
+      ) {
+        setErrorMsg(
+          "Completa todos los campos obligatorios de dirección (país, provincia, localidad, dirección y código postal)."
+        );
+        return;
+      }
+    }
+
+    if (!shippingQuote.canCheckout || !shippingQuote.method) {
+      setErrorMsg(
+        shippingQuote.blockReason ||
+          "El destino o método de envío seleccionado no está habilitado."
+      );
       return;
     }
 
     setSubmitting(true);
     try {
-      // 1. Initialize payment provider session (Stripe or PayPal)
+      // 1. Initialize payment provider session (sandbox/live depending on env keys)
       if (payment === "stripe") {
         const stripeRes = await fetch("/api/checkout/stripe", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            amountEur: totalEur,
-            orderDraft: { fulfillmentMethod: fulfillment },
+            amountEur: shippingQuote.totalEur,
+            orderDraft: { fulfillmentMethod: deliveryMode },
           }),
         });
         if (!stripeRes.ok) {
@@ -180,7 +317,7 @@ export function FullScreenCheckout() {
         const ppRes = await fetch("/api/checkout/paypal", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ amountEur: totalEur }),
+          body: JSON.stringify({ amountEur: shippingQuote.totalEur }),
         });
         if (!ppRes.ok) {
           const err = await ppRes.json();
@@ -188,7 +325,11 @@ export function FullScreenCheckout() {
         }
       }
 
-      // 2. Create order -> triggers Resend automated email to user.email + Telegram Bot alert to Admin!
+      // 2. Submit order to server (server recalculates & validates all amounts in integer cents)
+      const countryEntry = SUPPORTED_COUNTRIES.find(
+        (c) => c.code === countryCode
+      );
+
       const orderRes = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -197,21 +338,34 @@ export function FullScreenCheckout() {
             productId: c.product.id,
             quantity: c.quantity,
           })),
-          fulfillmentMethod: fulfillment,
+          fulfillmentMethod: deliveryMode,
+          selectedShippingMethodId: shippingQuote.method.id,
           paymentMethod: payment,
-          customerName: customerName || user.full_name,
-          customerPhone,
+          customerName: customerName.trim(),
+          customerPhone: customerPhone.trim(),
           shippingAddress:
-            fulfillment === "pickup"
-              ? { pickup_store: pickupStore }
+            deliveryMode === "pickup"
+              ? {
+                  full_name: customerName.trim(),
+                  phone: customerPhone.trim(),
+                  pickup_store:
+                    shippingQuote.method.store_address ||
+                    "Switch Skate Shop Bilbao — Casco Viejo, 48005 Bilbao",
+                }
               : {
-                  address_line: addressLine,
-                  city,
-                  postal_code: postalCode,
-                  province,
+                  full_name: customerName.trim(),
+                  phone: customerPhone.trim(),
+                  country_code: countryCode,
+                  country_name: countryEntry?.name || countryCode,
+                  province: province.trim(),
+                  city: city.trim(),
+                  postal_code: postalCode.trim(),
+                  address_line: addressLine.trim(),
+                  floor_door: floorDoor.trim(),
+                  instructions: instructions.trim(),
                 },
           promoCode: appliedPromo || undefined,
-          notes,
+          notes: instructions.trim(),
         }),
       });
 
@@ -222,7 +376,7 @@ export function FullScreenCheckout() {
       };
 
       if (!orderRes.ok || !data.order) {
-        throw new Error(data.error || "No se pudo procesar la orden.");
+        throw new Error(data.error || "No se pudo procesar el pedido.");
       }
 
       setCompletedOrder(data.order);
@@ -231,12 +385,71 @@ export function FullScreenCheckout() {
       setStep("success");
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : "Error inesperado al procesar el pedido."
+        err instanceof Error
+          ? err.message
+          : "Error inesperado al procesar el pedido."
       );
     } finally {
       setSubmitting(false);
     }
   }
+
+  // Reusable Free-Shipping Progress Banner
+  const renderFreeShippingBanner = () => {
+    const fp = shippingQuote.freeShipping;
+    if (!fp.applicable || fp.thresholdEur === null) return null;
+
+    return (
+      <div
+        className={`rounded-2xl p-3.5 border text-xs space-y-2 ${
+          fp.unlocked
+            ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+            : "bg-sky-50/80 border-sky-200 text-slate-800"
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-semibold leading-snug">
+            {fp.unlocked ? (
+              <>
+                🎉 ¡Tienes <strong>envío gratuito</strong> a España peninsular!
+              </>
+            ) : (
+              <>
+                Añade{" "}
+                <strong className="text-brand-blue">
+                  {formatEur(fp.remainingEur)}
+                </strong>{" "}
+                más para conseguir <strong>envío GRATIS</strong> (desde{" "}
+                {formatEur(fp.thresholdEur)})
+              </>
+            )}
+          </span>
+          <Truck
+            className={`w-4 h-4 shrink-0 ${
+              fp.unlocked ? "text-emerald-600" : "text-brand-blue"
+            }`}
+          />
+        </div>
+        <div className="h-2 w-full rounded-full bg-white/90 overflow-hidden border border-slate-200/70">
+          <div
+            className={`h-full rounded-full transition-all duration-300 ${
+              fp.unlocked ? "bg-emerald-500" : "bg-brand-blue"
+            }`}
+            style={{ width: `${fp.progressPercent}%` }}
+          />
+        </div>
+      </div>
+    );
+  };
+
+  const showDestinationBlockedWarning =
+    deliveryMode === "home_shipping" &&
+    !shippingQuote.canCheckout &&
+    Boolean(
+      postalCode.trim().length > 0 ||
+        countryCode !== "ES" ||
+        shippingQuote.destinationValidation?.reasonCode === "ZONE_DISABLED"
+    );
 
   return (
     <AnimatePresence>
@@ -252,892 +465,1291 @@ export function FullScreenCheckout() {
           aria-modal="true"
           aria-label="Terminar pedido a pantalla completa"
         >
-      {/* Top Full-Screen Header Bar */}
-      <div className="sticky top-0 z-20 bg-[#144675] text-white border-b border-white/15 px-5 sm:px-10 h-20 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-4">
-          {step !== "review" && step !== "success" ? (
+          {/* Top Full-Screen Header Bar */}
+          <div className="sticky top-0 z-20 bg-[#144675] text-white border-b border-white/15 px-5 sm:px-10 h-20 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-4">
+              {step !== "review" && step !== "success" ? (
+                <button
+                  type="button"
+                  onClick={() => setStep("review")}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider px-3 py-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  Volver al carrito
+                </button>
+              ) : null}
+              <div>
+                <span className="block font-display font-black text-sm sm:text-base uppercase tracking-wider">
+                  {step === "review" && "TU PEDIDO · RESUMEN COMPLETO"}
+                  {step === "auth" && "IDENTIFÍCATE PARA PROCEDER AL PAGO"}
+                  {step === "fulfillment_payment" && "ENVÍO Y MÉTODO DE PAGO"}
+                  {step === "success" && "¡PEDIDO CONFIRMADO!"}
+                </span>
+                <span className="block text-[11px] text-sky-200">
+                  Switch Skate Shop · Bilbao, España · Compra segura en EUR (€)
+                </span>
+              </div>
+            </div>
+
+            {/* Stepper pills */}
+            <div className="hidden lg:flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider">
+              <span
+                className={`px-3 py-1 rounded-full ${
+                  step === "review"
+                    ? "bg-brand-mint text-[#0F172A]"
+                    : "bg-white/10 text-white/80"
+                }`}
+              >
+                1. Carrito
+              </span>
+              <span className="text-white/40">→</span>
+              <span
+                className={`px-3 py-1 rounded-full ${
+                  step === "auth"
+                    ? "bg-brand-mint text-[#0F172A]"
+                    : user
+                    ? "bg-emerald-500/25 text-brand-mint"
+                    : "bg-white/10 text-white/80"
+                }`}
+              >
+                2. Cuenta {user ? "✓" : ""}
+              </span>
+              <span className="text-white/40">→</span>
+              <span
+                className={`px-3 py-1 rounded-full ${
+                  step === "fulfillment_payment"
+                    ? "bg-brand-mint text-[#0F172A]"
+                    : "bg-white/10 text-white/80"
+                }`}
+              >
+                3. Envío y Pago
+              </span>
+            </div>
+
             <button
               type="button"
-              onClick={() => setStep("review")}
-              className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider px-3 py-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors"
+              onClick={closeFullScreenOrder}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold uppercase tracking-wider transition-colors"
             >
-              <ArrowLeft className="w-4 h-4" />
-              Volver al resumen
+              <span>Cerrar</span>
+              <X className="w-4 h-4" />
             </button>
-          ) : null}
-          <div>
-            <span className="block font-display font-black text-sm sm:text-base uppercase tracking-wider">
-              {step === "review" && "TU PEDIDO · RESUMEN COMPLETO"}
-              {step === "auth" && "IDENTIFÍCATE PARA PROCEDER AL PAGO"}
-              {step === "fulfillment_payment" && "ENTREGA Y MÉTODO DE PAGO"}
-              {step === "success" && "¡ORDEN CONFIRMADA!"}
-            </span>
-            <span className="block text-[11px] text-sky-200">
-              Switch Skate Shop · Compra segura en EUR (€)
-            </span>
           </div>
-        </div>
 
-        {/* Stepper pills */}
-        <div className="hidden lg:flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider">
-          <span
-            className={`px-3 py-1 rounded-full ${
-              step === "review"
-                ? "bg-brand-mint text-[#0F172A]"
-                : "bg-white/10 text-white/80"
-            }`}
-          >
-            1. Productos
-          </span>
-          <span className="text-white/40">→</span>
-          <span
-            className={`px-3 py-1 rounded-full ${
-              step === "auth"
-                ? "bg-brand-mint text-[#0F172A]"
-                : user
-                ? "bg-emerald-500/25 text-brand-mint"
-                : "bg-white/10 text-white/80"
-            }`}
-          >
-            2. Cuenta {user ? "✓" : ""}
-          </span>
-          <span className="text-white/40">→</span>
-          <span
-            className={`px-3 py-1 rounded-full ${
-              step === "fulfillment_payment"
-                ? "bg-brand-mint text-[#0F172A]"
-                : "bg-white/10 text-white/80"
-            }`}
-          >
-            3. Entrega y Pago
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={closeFullScreenOrder}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold uppercase tracking-wider transition-colors"
-        >
-          <span>Cerrar</span>
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-
-      {/* Main Full-Screen Body with Fluid Step-to-Step Transitions */}
-      <div className="flex-1 max-w-7xl w-full mx-auto px-5 sm:px-10 py-8 sm:py-12">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={step}
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-          >
-        {/* ============================================================ */}
-        {/* STEP 1: FULL-SCREEN CART & ORDER TOTALS                      */}
-        {/* ============================================================ */}
-        {step === "review" ? (
-          cart.length === 0 ? (
-            <div className="max-w-lg mx-auto my-16 text-center bg-white rounded-3xl border border-slate-200 p-10 shadow-sm">
-              <div className="w-16 h-16 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-5">
-                <ShoppingBag className="w-8 h-8" />
-              </div>
-              <h2 className="font-display font-black text-xl uppercase text-[#181F26]">
-                Tu carrito está vacío
-              </h2>
-              <p className="text-sm text-slate-500 mt-2 mb-6">
-                Explora nuestras tablas de skate, gorros fisherman y setups
-                completos sin necesidad de iniciar sesión.
-              </p>
-              <button
-                type="button"
-                onClick={closeFullScreenOrder}
-                className="px-7 py-3.5 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-extrabold text-xs uppercase tracking-wider"
+          {/* Main Full-Screen Body */}
+          <div className="flex-1 max-w-7xl w-full mx-auto px-5 sm:px-10 py-8 sm:py-12">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={step}
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12 }}
+                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
               >
-                Explorar catálogo
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-              {/* Left 8 cols: Full Product List */}
-              <div className="lg:col-span-8 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-display font-black text-lg sm:text-xl uppercase text-[#181F26]">
-                    Productos seleccionados ({cart.reduce((a, b) => a + b.quantity, 0)})
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={closeFullScreenOrder}
-                    className="text-xs font-bold text-brand-blue hover:underline uppercase tracking-wider"
-                  >
-                    + Seguir añadiendo productos
-                  </button>
-                </div>
-
-                <div className="bg-white rounded-3xl border border-slate-200 divide-y divide-slate-100 overflow-hidden shadow-sm">
-                  {cart.map(({ product, quantity }) => (
-                    <div
-                      key={product.id}
-                      className="p-5 sm:p-6 flex flex-col sm:flex-row items-center gap-5"
-                    >
-                      <div className="w-24 h-28 bg-slate-50 rounded-2xl border border-slate-100 shrink-0 flex items-center justify-center overflow-hidden">
-                        <SkateProductVisual product={product} className="w-20 h-24" />
+                {/* ============================================================ */}
+                {/* STEP 1: FULL-SCREEN CART & ORDER TOTALS                      */}
+                {/* ============================================================ */}
+                {step === "review" ? (
+                  cart.length === 0 ? (
+                    <div className="max-w-lg mx-auto my-16 text-center bg-white rounded-3xl border border-slate-200 p-10 shadow-sm">
+                      <div className="w-16 h-16 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-5">
+                        <ShoppingBag className="w-8 h-8" />
                       </div>
-
-                      <div className="flex-1 text-center sm:text-left">
-                        <span className="text-[10px] font-bold uppercase tracking-widest text-brand-blue">
-                          {product.subtitle}
-                        </span>
-                        <h3 className="font-display font-extrabold text-sm sm:text-base uppercase text-[#181F26] mt-0.5">
-                          {product.name}
-                        </h3>
-                        <p className="text-xs text-slate-500 mt-1">
-                          Precio unitario:{" "}
-                          <strong className="text-slate-700">
-                            {formatEur(product.price_eur)}
-                          </strong>
-                        </p>
-                      </div>
-
-                      {/* Quantity Stepper */}
-                      <div className="flex items-center gap-2 bg-slate-100 rounded-full p-1">
-                        <button
-                          type="button"
-                          onClick={() => updateQuantity(product.id, quantity - 1)}
-                          className="w-8 h-8 rounded-full bg-white hover:bg-slate-200 flex items-center justify-center text-slate-700 transition-colors"
-                          aria-label="Disminuir cantidad"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="w-8 text-center font-display font-bold text-xs text-[#181F26]">
-                          {quantity}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => updateQuantity(product.id, quantity + 1)}
-                          className="w-8 h-8 rounded-full bg-white hover:bg-slate-200 flex items-center justify-center text-slate-700 transition-colors"
-                          aria-label="Aumentar cantidad"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-
-                      {/* Line Total + Remove */}
-                      <div className="flex items-center gap-4">
-                        <span className="font-display font-black text-base text-[#181F26] min-w-[92px] text-right">
-                          {formatEur(product.price_eur * quantity)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => removeFromCart(product.id)}
-                          className="p-2 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                          aria-label="Eliminar producto"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Right 4 cols: Subtotal, Promo, Total & "Proceder a pagar" */}
-              <div className="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-sm sticky top-28 space-y-6">
-                <h3 className="font-display font-black text-base uppercase text-[#181F26]">
-                  Resumen de la Orden
-                </h3>
-
-                {/* Promo Code Box */}
-                <form onSubmit={handleApplyPromo} className="flex gap-2">
-                  <div className="relative flex-1">
-                    <Tag className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={promoInput}
-                      onChange={(e) => setPromoInput(e.target.value)}
-                      placeholder="Código (ej. NEWSKATER)"
-                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 text-xs uppercase font-semibold text-slate-800 focus:outline-none focus:border-brand-blue"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold uppercase tracking-wider"
-                  >
-                    Aplicar
-                  </button>
-                </form>
-
-                {appliedPromo ? (
-                  <div className="flex items-center justify-between text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 px-3.5 py-2 rounded-xl font-semibold">
-                    <span>Código activo: {appliedPromo}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAppliedPromo("");
-                        setPromoInput("");
-                      }}
-                      className="text-emerald-700 underline"
-                    >
-                      Quitar
-                    </button>
-                  </div>
-                ) : null}
-
-                <div className="space-y-3 text-sm border-t border-slate-100 pt-4">
-                  <div className="flex items-center justify-between text-slate-600">
-                    <span>Subtotal productos</span>
-                    <strong className="text-[#181F26]">
-                      {formatEur(subtotalEur)}
-                    </strong>
-                  </div>
-
-                  {discountEur > 0 ? (
-                    <div className="flex items-center justify-between text-emerald-600 font-semibold">
-                      <span>Descuento promocional</span>
-                      <span>-{formatEur(discountEur)}</span>
-                    </div>
-                  ) : null}
-
-                  <div className="flex items-center justify-between text-slate-500 text-xs">
-                    <span>Entrega (Delivery / Pickup / Nacional)</span>
-                    <span>Se elige en el siguiente paso</span>
-                  </div>
-
-                  <div className="pt-4 border-t-2 border-[#181F26] flex items-center justify-between">
-                    <span className="font-display font-black text-base uppercase text-[#181F26]">
-                      Total Orden
-                    </span>
-                    <span className="font-display font-black text-2xl text-[#181F26]">
-                      {formatEur(afterDiscount)}
-                    </span>
-                  </div>
-                </div>
-
-                {user ? (
-                  <div className="p-3 rounded-2xl bg-sky-50 border border-sky-100 text-xs text-slate-700">
-                    Sesión iniciada como{" "}
-                    <strong className="text-brand-blue">{user.email}</strong>
-                  </div>
-                ) : (
-                  <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                    Al pulsar <strong>Proceder a pagar</strong> te pediremos
-                    iniciar sesión o entrar con <strong>Google</strong>.
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleProceedToPayClick}
-                  className="w-full py-4 px-6 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-md transition-all"
-                >
-                  <span>Proceder a pagar</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )
-        ) : null}
-
-        {/* ============================================================ */}
-        {/* STEP 2: AUTH GATE (ONLY TRIGGERED WHEN CLICKING PAY)         */}
-        {/* ============================================================ */}
-        {step === "auth" ? (
-          <div className="py-6">
-            <AuthFormCard
-              title="Inicia sesión para completar tu compra"
-              subtitle="Inicia sesión, crea una cuenta nueva o entra rápido con Google. Enviaremos la confirmación automatizada de tu pedido al correo de tu cuenta."
-              onSuccess={() => setStep("fulfillment_payment")}
-            />
-          </div>
-        ) : null}
-
-        {/* ============================================================ */}
-        {/* STEP 3: DELIVERY / PICKUP / NATIONAL + PAYMENT METHODS       */}
-        {/* ============================================================ */}
-        {step === "fulfillment_payment" ? (
-          <form
-            onSubmit={handleFinalizeOrder}
-            className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
-          >
-            <div className="lg:col-span-8 space-y-8">
-              {/* Logged in banner */}
-              {user ? (
-                <div className="bg-white rounded-2xl border border-slate-200 px-5 py-4 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-700">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
-                    <span>
-                      Comprando como <strong>{user.full_name}</strong> (
-                      <span className="text-brand-blue font-semibold">
-                        {user.email}
-                      </span>
-                      )
-                    </span>
-                  </div>
-                  <span className="text-[11px] uppercase tracking-wider font-bold text-slate-400">
-                    Confirmación vía Resend
-                  </span>
-                </div>
-              ) : null}
-
-              {/* QUESTION 1: DELIVERY, PICKUP OR ENVÍO NACIONAL */}
-              <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-5">
-                <div>
-                  <span className="text-[11px] font-display font-bold uppercase tracking-widest text-brand-blue">
-                    PASO 1 DE 2
-                  </span>
-                  <h3 className="font-display font-black text-lg uppercase text-[#181F26] mt-1">
-                    ¿Cómo deseas recibir tu pedido?
-                  </h3>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {[
-                    {
-                      id: "delivery" as FulfillmentMethod,
-                      title: "Delivery",
-                      desc: "Entrega local rápida en el día",
-                      price: afterDiscount >= 100 ? "GRATIS" : "4,50 €",
-                      icon: Truck,
-                    },
-                    {
-                      id: "pickup" as FulfillmentMethod,
-                      title: "Pickup",
-                      desc: "Retiro directo en nuestra Skate Shop",
-                      price: "GRATIS",
-                      icon: Store,
-                    },
-                    {
-                      id: "national_shipping" as FulfillmentMethod,
-                      title: "Envío Nacional",
-                      desc: "Mensajería 24/48h a todo el país",
-                      price: afterDiscount >= 120 ? "GRATIS" : "6,90 €",
-                      icon: Package,
-                    },
-                  ].map((opt) => {
-                    const Icon = opt.icon;
-                    const selected = fulfillment === opt.id;
-                    return (
+                      <h2 className="font-display font-black text-xl uppercase text-[#181F26]">
+                        Tu carrito está vacío
+                      </h2>
+                      <p className="text-sm text-slate-500 mt-2 mb-6">
+                        Explora nuestras tablas de skate, gorros skater y setups
+                        completos desde Bilbao.
+                      </p>
                       <button
-                        key={opt.id}
                         type="button"
-                        onClick={() => setFulfillment(opt.id)}
-                        className={`text-left p-5 rounded-2xl border-2 transition-all flex flex-col justify-between ${
-                          selected
-                            ? "border-brand-blue bg-sky-50/70 shadow-sm"
-                            : "border-slate-200 hover:border-slate-300 bg-white"
-                        }`}
+                        onClick={closeFullScreenOrder}
+                        className="px-7 py-3.5 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-extrabold text-xs uppercase tracking-wider"
                       >
-                        <div>
-                          <div className="flex items-center justify-between mb-3">
+                        Explorar catálogo
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                      {/* Left 8 cols: Full Product List */}
+                      <div className="lg:col-span-8 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h2 className="font-display font-black text-lg sm:text-xl uppercase text-[#181F26]">
+                            Productos seleccionados (
+                            {cart.reduce((a, b) => a + b.quantity, 0)})
+                          </h2>
+                          <button
+                            type="button"
+                            onClick={closeFullScreenOrder}
+                            className="text-xs font-bold text-brand-blue hover:underline uppercase tracking-wider"
+                          >
+                            + Seguir añadiendo productos
+                          </button>
+                        </div>
+
+                        <div className="bg-white rounded-3xl border border-slate-200 divide-y divide-slate-100 overflow-hidden shadow-sm">
+                          {cart.map(({ product, quantity }) => (
                             <div
-                              className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                                selected
-                                  ? "bg-brand-blue text-white"
-                                  : "bg-slate-100 text-slate-600"
-                              }`}
+                              key={product.id}
+                              className="p-5 sm:p-6 flex flex-col sm:flex-row items-center gap-5"
                             >
-                              <Icon className="w-5 h-5" />
+                              <div className="w-24 h-28 bg-slate-50 rounded-2xl border border-slate-100 shrink-0 flex items-center justify-center overflow-hidden">
+                                <SkateProductVisual
+                                  product={product}
+                                  className="w-20 h-24"
+                                />
+                              </div>
+
+                              <div className="flex-1 text-center sm:text-left">
+                                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
+                                  <span className="text-[10px] font-bold uppercase tracking-widest text-brand-blue">
+                                    {product.subtitle}
+                                  </span>
+                                  {product.is_bulky ? (
+                                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold uppercase">
+                                      Voluminoso
+                                      {product.bulky_surcharge_cents
+                                        ? ` (+${formatEur(
+                                            centsToEur(
+                                              product.bulky_surcharge_cents
+                                            )
+                                          )})`
+                                        : ""}
+                                    </span>
+                                  ) : null}
+                                  {product.shipping_restricted ? (
+                                    <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold uppercase">
+                                      Solo recogida en Bilbao
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <h3 className="font-display font-extrabold text-sm sm:text-base uppercase text-[#181F26] mt-0.5">
+                                  {product.name}
+                                </h3>
+                                <p className="text-xs text-slate-500 mt-1">
+                                  Precio unitario:{" "}
+                                  <strong className="text-slate-700">
+                                    {formatEur(product.price_eur)}
+                                  </strong>
+                                </p>
+                              </div>
+
+                              {/* Quantity Stepper */}
+                              <div className="flex items-center gap-2 bg-slate-100 rounded-full p-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateQuantity(product.id, quantity - 1)
+                                  }
+                                  className="w-8 h-8 rounded-full bg-white hover:bg-slate-200 flex items-center justify-center text-slate-700 transition-colors"
+                                  aria-label="Disminuir cantidad"
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <span className="w-8 text-center font-display font-bold text-xs text-[#181F26]">
+                                  {quantity}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateQuantity(product.id, quantity + 1)
+                                  }
+                                  className="w-8 h-8 rounded-full bg-white hover:bg-slate-200 flex items-center justify-center text-slate-700 transition-colors"
+                                  aria-label="Aumentar cantidad"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              {/* Line Total + Remove */}
+                              <div className="flex items-center gap-4">
+                                <span className="font-display font-black text-base text-[#181F26] min-w-[92px] text-right">
+                                  {formatEur(
+                                    centsToEur(
+                                      eurToCents(product.price_eur) * quantity
+                                    )
+                                  )}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => removeFromCart(product.id)}
+                                  className="p-2 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                                  aria-label="Eliminar producto"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
                             </div>
-                            <span className="text-xs font-display font-extrabold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-full">
-                              {opt.price}
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Right 4 cols: Summary + Free Shipping Bar + Proceed */}
+                      <div className="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-sm sticky top-28 space-y-5">
+                        <h3 className="font-display font-black text-base uppercase text-[#181F26]">
+                          Resumen del Carrito
+                        </h3>
+
+                        {renderFreeShippingBanner()}
+
+                        {/* Promo Code Box */}
+                        <form onSubmit={handleApplyPromo} className="flex gap-2">
+                          <div className="relative flex-1">
+                            <Tag className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="text"
+                              value={promoInput}
+                              onChange={(e) => setPromoInput(e.target.value)}
+                              placeholder="Código descuento (ej. NEWSKATER)"
+                              className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 text-xs uppercase font-semibold text-slate-800 focus:outline-none focus:border-brand-blue"
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold uppercase tracking-wider"
+                          >
+                            Aplicar
+                          </button>
+                        </form>
+
+                        {appliedPromo ? (
+                          <div className="flex items-center justify-between text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 px-3.5 py-2 rounded-xl font-semibold">
+                            <span>Código aplicado: {appliedPromo}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAppliedPromo("");
+                                setPromoInput("");
+                              }}
+                              className="text-emerald-700 underline"
+                            >
+                              Quitar
+                            </button>
+                          </div>
+                        ) : null}
+
+                        <div className="space-y-2.5 text-sm border-t border-slate-100 pt-4">
+                          <div className="flex items-center justify-between text-slate-600">
+                            <span>Subtotal de productos</span>
+                            <strong className="text-[#181F26]">
+                              {formatEur(shippingQuote.subtotalEur)}
+                            </strong>
+                          </div>
+
+                          {shippingQuote.discountCents > 0 ? (
+                            <div className="flex items-center justify-between text-emerald-600 font-semibold">
+                              <span>Descuentos aplicados</span>
+                              <span>-{formatEur(shippingQuote.discountEur)}</span>
+                            </div>
+                          ) : null}
+
+                          <div className="flex items-center justify-between text-slate-600 text-xs">
+                            <span>Recogida en tienda (Bilbao)</span>
+                            <strong className="text-emerald-700">GRATIS</strong>
+                          </div>
+                          {activePeninsulaMethod ? (
+                            <div className="flex items-center justify-between text-slate-600 text-xs">
+                              <span>
+                                Envío España peninsular (
+                                {activePeninsulaMethod.estimated_days_label})
+                              </span>
+                              <strong>
+                                {shippingQuote.freeShipping.unlocked
+                                  ? "GRATIS"
+                                  : formatEur(
+                                      centsToEur(
+                                        activePeninsulaMethod.price_cents
+                                      )
+                                    )}
+                              </strong>
+                            </div>
+                          ) : null}
+
+                          <div className="pt-4 border-t-2 border-[#181F26] flex items-center justify-between">
+                            <span className="font-display font-black text-base uppercase text-[#181F26]">
+                              Subtotal neto
+                            </span>
+                            <span className="font-display font-black text-2xl text-[#181F26]">
+                              {formatEur(shippingQuote.netSubtotalEur)}
                             </span>
                           </div>
-                          <div className="font-display font-extrabold text-sm uppercase text-[#181F26]">
-                            {opt.title}
+                        </div>
+
+                        {user ? (
+                          <div className="p-3 rounded-2xl bg-sky-50 border border-sky-100 text-xs text-slate-700">
+                            Sesión activa como{" "}
+                            <strong className="text-brand-blue">
+                              {user.email}
+                            </strong>
                           </div>
-                          <p className="text-xs text-slate-500 mt-1">
-                            {opt.desc}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                        ) : (
+                          <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                            Al pulsar <strong>Proceder a pagar</strong> podrás
+                            iniciar sesión con tu correo o con{" "}
+                            <strong>Google</strong>.
+                          </div>
+                        )}
 
-                {/* Contact & Dynamic Destination Fields */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Nombre de quien recibe / retira
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="Nombre y apellido"
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Teléfono / WhatsApp de contacto
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="+34 600 000 000"
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
-                    />
-                  </div>
-
-                  {fulfillment === "pickup" ? (
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Selecciona punto de Pickup
-                      </label>
-                      <div className="relative">
-                        <MapPin className="w-4 h-4 text-brand-blue absolute left-3.5 top-1/2 -translate-y-1/2" />
-                        <select
-                          value={pickupStore}
-                          onChange={(e) => setPickupStore(e.target.value)}
-                          className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 bg-white focus:outline-none focus:border-brand-blue"
+                        <button
+                          type="button"
+                          onClick={handleProceedToPayClick}
+                          className="w-full py-4 px-6 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-md transition-all"
                         >
-                          <option value="Switch Flagship Store - Centro Skatepark">
-                            Switch Flagship Store — Calle Fuencarral 88 (Horario 10:30 - 21:00)
-                          </option>
-                          <option value="Switch Bowl Spot - MACBA / Paral·lel">
-                            Switch Spot Barcelona — Av. Paral·lel 114 (Horario 11:00 - 20:30)
-                          </option>
-                        </select>
+                          <span>Continuar con el envío y pago</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
-                  ) : (
-                    <>
-                      <div className="sm:col-span-2">
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Dirección exacta (Calle, número, piso)
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={addressLine}
-                          onChange={(e) => setAddressLine(e.target.value)}
-                          placeholder="Ej. Calle Gran Vía 42, Piso 3B"
-                          className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Ciudad
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={city}
-                          onChange={(e) => setCity(e.target.value)}
-                          placeholder="Madrid"
-                          className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
-                        />
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Código Postal
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={postalCode}
-                            onChange={(e) => setPostalCode(e.target.value)}
-                            placeholder="28013"
-                            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Provincia
-                          </label>
-                          <input
-                            type="text"
-                            value={province}
-                            onChange={(e) => setProvince(e.target.value)}
-                            placeholder="Madrid"
-                            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
-                          />
-                        </div>
-                      </div>
-                    </>
-                  )}
+                  )
+                ) : null}
 
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Notas del pedido (opcional)
-                    </label>
-                    <input
-                      type="text"
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder="Instrucciones para el repartidor o montaje de lija..."
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
+                {/* ============================================================ */}
+                {/* STEP 2: AUTH GATE                                            */}
+                {/* ============================================================ */}
+                {step === "auth" ? (
+                  <div className="py-6">
+                    <AuthFormCard
+                      title="Inicia sesión para completar tu pedido"
+                      subtitle="Entra con tu cuenta, regístrate en segundos o accede con Google para asociar el seguimiento del envío a tu perfil."
+                      onSuccess={() => setStep("fulfillment_payment")}
                     />
                   </div>
-                </div>
-              </div>
+                ) : null}
 
-              {/* QUESTION 2: PAYMENT METHODS (Stripe, PayPal, Efectivo ONLY pickup/delivery) */}
-              <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-5">
-                <div>
-                  <span className="text-[11px] font-display font-bold uppercase tracking-widest text-brand-blue">
-                    PASO 2 DE 2
-                  </span>
-                  <h3 className="font-display font-black text-lg uppercase text-[#181F26] mt-1">
-                    Selecciona tu método de pago
-                  </h3>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {/* STRIPE */}
-                  <button
-                    type="button"
-                    onClick={() => setPayment("stripe")}
-                    className={`text-left p-5 rounded-2xl border-2 transition-all ${
-                      payment === "stripe"
-                        ? "border-brand-blue bg-sky-50/70"
-                        : "border-slate-200 hover:border-slate-300"
-                    }`}
+                {/* ============================================================ */}
+                {/* STEP 3: SHIPPING METHOD (BILBAO PICKUP / HOME) + PAYMENT     */}
+                {/* ============================================================ */}
+                {step === "fulfillment_payment" ? (
+                  <form
+                    onSubmit={handleFinalizeOrder}
+                    className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
                   >
-                    <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center mb-3">
-                      <CreditCard className="w-5 h-5" />
-                    </div>
-                    <div className="font-display font-extrabold text-sm uppercase text-[#181F26]">
-                      Stripe
-                    </div>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Tarjeta Visa, Mastercard, Apple Pay
-                    </p>
-                  </button>
+                    <div className="lg:col-span-8 space-y-8">
+                      {/* Logged in user header */}
+                      {user ? (
+                        <div className="bg-white rounded-2xl border border-slate-200 px-5 py-4 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-700">
+                            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+                            <span>
+                              Comprando como <strong>{user.full_name}</strong> (
+                              <span className="text-brand-blue font-semibold">
+                                {user.email}
+                              </span>
+                              )
+                            </span>
+                          </div>
+                          <span className="text-[11px] uppercase tracking-wider font-bold text-slate-400">
+                            Switch Skate Shop Bilbao
+                          </span>
+                        </div>
+                      ) : null}
 
-                  {/* PAYPAL */}
-                  <button
-                    type="button"
-                    onClick={() => setPayment("paypal")}
-                    className={`text-left p-5 rounded-2xl border-2 transition-all ${
-                      payment === "paypal"
-                        ? "border-brand-blue bg-sky-50/70"
-                        : "border-slate-200 hover:border-slate-300"
-                    }`}
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-[#003087] text-white flex items-center justify-center mb-3">
-                      <Wallet className="w-5 h-5" />
-                    </div>
-                    <div className="font-display font-extrabold text-sm uppercase text-[#181F26]">
-                      PayPal
-                    </div>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Pago rápido y protegido con PayPal
-                    </p>
-                  </button>
+                      {/* 1. CHOOSE DELIVERY MODE: PICKUP IN BILBAO VS HOME DELIVERY */}
+                      <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
+                        <div>
+                          <span className="text-[11px] font-display font-bold uppercase tracking-widest text-brand-blue">
+                            PASO 1 DE 2 · MÉTODO DE ENTREGA
+                          </span>
+                          <h3 className="font-display font-black text-lg uppercase text-[#181F26] mt-1">
+                            ¿Prefieres recogida en Bilbao o envío a domicilio?
+                          </h3>
+                        </div>
 
-                  {/* EFECTIVO (ONLY PICKUP OR DELIVERY) */}
-                  {fulfillment !== "national_shipping" ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          {/* Option A: Home Shipping */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeliveryMode("home_shipping");
+                              setSelectedMethodId(null);
+                              setErrorMsg("");
+                            }}
+                            className={`text-left p-5 rounded-2xl border-2 transition-all flex flex-col justify-between ${
+                              deliveryMode === "home_shipping"
+                                ? "border-brand-blue bg-sky-50/70 shadow-sm"
+                                : "border-slate-200 hover:border-slate-300 bg-white"
+                            }`}
+                          >
+                            <div>
+                              <div className="flex items-center justify-between mb-3">
+                                <div
+                                  className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                                    deliveryMode === "home_shipping"
+                                      ? "bg-brand-blue text-white"
+                                      : "bg-slate-100 text-slate-600"
+                                  }`}
+                                >
+                                  <Truck className="w-5 h-5" />
+                                </div>
+                                <span className="text-xs font-display font-extrabold text-emerald-800 bg-emerald-100 px-3 py-1 rounded-full">
+                                  {activePeninsulaMethod
+                                    ? shippingQuote.freeShipping.unlocked
+                                      ? "GRATIS"
+                                      : formatEur(
+                                          centsToEur(
+                                            activePeninsulaMethod.price_cents
+                                          )
+                                        )
+                                    : "Según zona"}
+                                </span>
+                              </div>
+                              <div className="font-display font-extrabold text-sm uppercase text-[#181F26]">
+                                Envío a domicilio
+                              </div>
+                              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                                {activePeninsulaMethod
+                                  ? `España peninsular · Plazo orientativo: ${activePeninsulaMethod.estimated_days_label}`
+                                  : "Entrega a domicilio según código postal"}
+                              </p>
+                            </div>
+                          </button>
+
+                          {/* Option B: Store Pickup in Bilbao */}
+                          <button
+                            type="button"
+                            disabled={!activePickupMethod}
+                            onClick={() => {
+                              setDeliveryMode("pickup");
+                              setSelectedMethodId(
+                                activePickupMethod?.id ?? null
+                              );
+                              setErrorMsg("");
+                            }}
+                            className={`text-left p-5 rounded-2xl border-2 transition-all flex flex-col justify-between ${
+                              !activePickupMethod
+                                ? "border-slate-200 bg-slate-50 opacity-50 cursor-not-allowed"
+                                : deliveryMode === "pickup"
+                                ? "border-brand-blue bg-sky-50/70 shadow-sm"
+                                : "border-slate-200 hover:border-slate-300 bg-white"
+                            }`}
+                          >
+                            <div>
+                              <div className="flex items-center justify-between mb-3">
+                                <div
+                                  className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                                    deliveryMode === "pickup"
+                                      ? "bg-brand-blue text-white"
+                                      : "bg-slate-100 text-slate-600"
+                                  }`}
+                                >
+                                  <Store className="w-5 h-5" />
+                                </div>
+                                <span className="text-xs font-display font-extrabold text-emerald-800 bg-emerald-100 px-3 py-1 rounded-full">
+                                  {activePickupMethod
+                                    ? activePickupMethod.price_cents === 0
+                                      ? "GRATIS (0,00 €)"
+                                      : formatEur(
+                                          centsToEur(
+                                            activePickupMethod.price_cents
+                                          )
+                                        )
+                                    : "Deshabilitado"}
+                                </span>
+                              </div>
+                              <div className="font-display font-extrabold text-sm uppercase text-[#181F26]">
+                                {activePickupMethod?.name ||
+                                  "Recogida en tienda (Bilbao)"}
+                              </div>
+                              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                                {activePickupMethod?.estimated_days_label ||
+                                  "Recogida gratuita en nuestra tienda de Bilbao"}
+                              </p>
+                            </div>
+                          </button>
+                        </div>
+
+                        {/* Contact Details (Required for both modes) */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                              Nombre y apellidos *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={customerName}
+                              onChange={(e) => setCustomerName(e.target.value)}
+                              placeholder="Ej. Unai Etxebarria"
+                              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                              Teléfono *
+                            </label>
+                            <input
+                              type="tel"
+                              required
+                              value={customerPhone}
+                              onChange={(e) => setCustomerPhone(e.target.value)}
+                              placeholder="+34 600 000 000"
+                              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Dynamic Form: Pickup vs Home Delivery */}
+                        {deliveryMode === "pickup" ? (
+                          <div className="rounded-2xl bg-emerald-50/80 border border-emerald-200 p-5 space-y-3">
+                            <div className="flex items-start gap-3">
+                              <MapPin className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                              <div className="space-y-1 text-xs text-slate-700">
+                                <div className="font-display font-extrabold text-sm uppercase text-[#181F26]">
+                                  Punto de recogida en Bilbao (Sin dirección de
+                                  envío)
+                                </div>
+                                <p className="font-semibold text-emerald-900">
+                                  {activePickupMethod?.store_address ||
+                                    "Switch Skate Shop Bilbao — Casco Viejo, 48005 Bilbao, Bizkaia"}
+                                </p>
+                                <p className="text-slate-600">
+                                  Plazo orientativo:{" "}
+                                  <strong>
+                                    {activePickupMethod?.estimated_days_label ||
+                                      "Listo en 24h laborables"}
+                                  </strong>
+                                  . Te avisaremos en cuanto esté listo para
+                                  recoger.
+                                </p>
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-bold text-slate-700 mb-1">
+                                Instrucciones o comentario para tienda (opcional)
+                              </label>
+                              <input
+                                type="text"
+                                value={instructions}
+                                onChange={(e) =>
+                                  setInstructions(e.target.value)
+                                }
+                                placeholder="Ej. Pasaré por la tarde o montar lija incluida..."
+                                className="w-full rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
+                              />
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                              <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                  País *
+                                </label>
+                                <select
+                                  value={countryCode}
+                                  onChange={(e) =>
+                                    handleCountryChange(e.target.value)
+                                  }
+                                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 bg-white focus:outline-none focus:border-brand-blue"
+                                >
+                                  {SUPPORTED_COUNTRIES.map((c) => (
+                                    <option key={c.code} value={c.code}>
+                                      {c.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                  Código postal *
+                                </label>
+                                <input
+                                  type="text"
+                                  required
+                                  maxLength={countryCode === "ES" ? 5 : 12}
+                                  value={postalCode}
+                                  onChange={(e) =>
+                                    handlePostalCodeChange(e.target.value)
+                                  }
+                                  placeholder={
+                                    countryCode === "ES" ? "48005" : "75001"
+                                  }
+                                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                  Provincia {countryCode === "ES" ? "*" : ""}
+                                </label>
+                                {countryCode === "ES" ? (
+                                  <select
+                                    required
+                                    value={province}
+                                    onChange={(e) => {
+                                      setProvince(e.target.value);
+                                      setProvinceManuallyEdited(true);
+                                      setErrorMsg("");
+                                    }}
+                                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 bg-white focus:outline-none focus:border-brand-blue"
+                                  >
+                                    <option value="">
+                                      Selecciona provincia...
+                                    </option>
+                                    {SPANISH_PROVINCE_LIST.map((prov) => (
+                                      <option key={prov.prefix} value={prov.name}>
+                                        {prov.name} ({prov.prefix})
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <input
+                                    type="text"
+                                    value={province}
+                                    onChange={(e) => {
+                                      setProvince(e.target.value);
+                                      setProvinceManuallyEdited(true);
+                                    }}
+                                    placeholder="Estado / Región"
+                                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
+                                  />
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Live Zone Validation & Rate Feedback */}
+                            {showDestinationBlockedWarning ? (
+                              <div
+                                role="alert"
+                                className="rounded-2xl bg-rose-50 border border-rose-200 p-4 flex items-start gap-3 text-xs text-rose-800"
+                              >
+                                <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                                <div className="space-y-1">
+                                  <div className="font-display font-bold uppercase text-rose-900">
+                                    Destino no habilitado o código postal no
+                                    válido
+                                  </div>
+                                  <p className="leading-relaxed font-medium">
+                                    {shippingQuote.blockReason}
+                                  </p>
+                                </div>
+                              </div>
+                            ) : null}
+
+                            {shippingQuote.canCheckout &&
+                            shippingQuote.zone &&
+                            shippingQuote.method ? (
+                              <div className="rounded-2xl bg-sky-50/80 border border-sky-200 p-4 space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                  <div className="flex items-center gap-2 text-slate-800">
+                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                    <span>
+                                      Zona verificada:{" "}
+                                      <strong>{shippingQuote.zone.name}</strong>{" "}
+                                      (
+                                      {
+                                        shippingQuote.destinationValidation
+                                          ?.expectedProvince
+                                      }
+                                      )
+                                    </span>
+                                  </div>
+                                  <span className="inline-flex items-center gap-1 font-bold text-brand-blue">
+                                    <Clock className="w-3.5 h-3.5" />
+                                    {shippingQuote.estimatedDaysLabel}
+                                  </span>
+                                </div>
+
+                                {/* Selector if admin enabled more than 1 method for this zone */}
+                                {shippingQuote.availableMethods.length > 1 ? (
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                                    {shippingQuote.availableMethods.map((m) => {
+                                      const active =
+                                        shippingQuote.method?.id === m.id;
+                                      const isFree =
+                                        m.free_shipping_threshold_cents !==
+                                          null &&
+                                        shippingQuote.netSubtotalCents >=
+                                          m.free_shipping_threshold_cents;
+                                      return (
+                                        <button
+                                          key={m.id}
+                                          type="button"
+                                          onClick={() =>
+                                            setSelectedMethodId(m.id)
+                                          }
+                                          className={`p-3 rounded-xl border text-left text-xs transition-all ${
+                                            active
+                                              ? "border-brand-blue bg-white shadow-sm"
+                                              : "border-slate-200 bg-white/60 hover:bg-white"
+                                          }`}
+                                        >
+                                          <div className="flex items-center justify-between font-bold text-[#181F26]">
+                                            <span>{m.name}</span>
+                                            <span className="text-emerald-700">
+                                              {isFree
+                                                ? "GRATIS"
+                                                : formatEur(
+                                                    centsToEur(m.price_cents)
+                                                  )}
+                                            </span>
+                                          </div>
+                                          <div className="text-[11px] text-slate-500 mt-0.5">
+                                            {m.estimated_days_label}
+                                          </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                ) : null}
+                              </div>
+                            ) : null}
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                              <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                  Localidad *
+                                </label>
+                                <input
+                                  type="text"
+                                  required
+                                  value={city}
+                                  onChange={(e) => setCity(e.target.value)}
+                                  placeholder="Ej. Bilbao"
+                                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
+                                />
+                              </div>
+
+                              <div className="sm:col-span-2">
+                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                  Dirección (calle y número) *
+                                </label>
+                                <input
+                                  type="text"
+                                  required
+                                  value={addressLine}
+                                  onChange={(e) =>
+                                    setAddressLine(e.target.value)
+                                  }
+                                  placeholder="Ej. Gran Vía Don Diego López de Haro 24"
+                                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                              <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                  Piso, puerta (opcional)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={floorDoor}
+                                  onChange={(e) => setFloorDoor(e.target.value)}
+                                  placeholder="Ej. 3º Izq"
+                                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
+                                />
+                              </div>
+
+                              <div className="sm:col-span-2">
+                                <label className="block text-xs font-bold text-slate-700 mb-1">
+                                  Instrucciones adicionales (opcional)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={instructions}
+                                  onChange={(e) =>
+                                    setInstructions(e.target.value)
+                                  }
+                                  placeholder="Portero automático, horario preferido, montaje de lija..."
+                                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-brand-blue"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 2. PAYMENT METHODS */}
+                      <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-5">
+                        <div>
+                          <span className="text-[11px] font-display font-bold uppercase tracking-widest text-brand-blue">
+                            PASO 2 DE 2 · PAGO
+                          </span>
+                          <h3 className="font-display font-black text-lg uppercase text-[#181F26] mt-1">
+                            Selecciona tu método de pago
+                          </h3>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                          {/* STRIPE */}
+                          <button
+                            type="button"
+                            onClick={() => setPayment("stripe")}
+                            className={`text-left p-5 rounded-2xl border-2 transition-all ${
+                              payment === "stripe"
+                                ? "border-brand-blue bg-sky-50/70"
+                                : "border-slate-200 hover:border-slate-300"
+                            }`}
+                          >
+                            <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center mb-3">
+                              <CreditCard className="w-5 h-5" />
+                            </div>
+                            <div className="font-display font-extrabold text-sm uppercase text-[#181F26]">
+                              Stripe
+                            </div>
+                            <p className="text-xs text-slate-500 mt-1">
+                              Tarjeta Visa, Mastercard, Apple Pay
+                            </p>
+                          </button>
+
+                          {/* PAYPAL */}
+                          <button
+                            type="button"
+                            onClick={() => setPayment("paypal")}
+                            className={`text-left p-5 rounded-2xl border-2 transition-all ${
+                              payment === "paypal"
+                                ? "border-brand-blue bg-sky-50/70"
+                                : "border-slate-200 hover:border-slate-300"
+                            }`}
+                          >
+                            <div className="w-10 h-10 rounded-xl bg-[#003087] text-white flex items-center justify-center mb-3">
+                              <Wallet className="w-5 h-5" />
+                            </div>
+                            <div className="font-display font-extrabold text-sm uppercase text-[#181F26]">
+                              PayPal
+                            </div>
+                            <p className="text-xs text-slate-500 mt-1">
+                              Pago rápido con PayPal
+                            </p>
+                          </button>
+
+                          {/* EFECTIVO (ONLY STORE PICKUP BILBAO) */}
+                          {deliveryMode === "pickup" ? (
+                            <button
+                              type="button"
+                              onClick={() => setPayment("cash")}
+                              className={`text-left p-5 rounded-2xl border-2 transition-all ${
+                                payment === "cash"
+                                  ? "border-brand-blue bg-sky-50/70"
+                                  : "border-slate-200 hover:border-slate-300"
+                              }`}
+                            >
+                              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center mb-3">
+                                <Banknote className="w-5 h-5" />
+                              </div>
+                              <div className="font-display font-extrabold text-sm uppercase text-[#181F26]">
+                                Efectivo en tienda
+                              </div>
+                              <p className="text-xs text-slate-500 mt-1">
+                                Paga al recoger tu pedido en Bilbao
+                              </p>
+                            </button>
+                          ) : (
+                            <div className="text-left p-5 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed">
+                              <div className="w-10 h-10 rounded-xl bg-slate-300 text-slate-500 flex items-center justify-center mb-3">
+                                <Banknote className="w-5 h-5" />
+                              </div>
+                              <div className="font-display font-extrabold text-sm uppercase text-slate-500">
+                                Efectivo
+                              </div>
+                              <p className="text-[11px] text-slate-500 mt-1">
+                                Solo disponible para Recogida en tienda (Bilbao)
+                              </p>
+                            </div>
+                          )}
+                        </div>
+
+                        {payment === "stripe" ? (
+                          <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                                Datos de Tarjeta · Demo / Sandbox
+                              </span>
+                              <span className="text-[11px] font-semibold text-indigo-600">
+                                Cifrado SSL
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                              <div className="sm:col-span-2">
+                                <input
+                                  type="text"
+                                  value={cardNumber}
+                                  onChange={(e) =>
+                                    setCardNumber(e.target.value)
+                                  }
+                                  placeholder="Número de tarjeta"
+                                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900"
+                                />
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <input
+                                  type="text"
+                                  value={cardExpiry}
+                                  onChange={(e) =>
+                                    setCardExpiry(e.target.value)
+                                  }
+                                  placeholder="MM/AA"
+                                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
+                                />
+                                <input
+                                  type="text"
+                                  value={cardCvc}
+                                  onChange={(e) => setCardCvc(e.target.value)}
+                                  placeholder="CVC"
+                                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {payment === "paypal" ? (
+                          <div className="p-4 rounded-2xl bg-[#003087]/5 border border-[#003087]/20 text-xs text-slate-700">
+                            Se registrará el importe exacto de{" "}
+                            <strong>{formatEur(shippingQuote.totalEur)}</strong>{" "}
+                            validado en servidor mediante PayPal.
+                          </div>
+                        ) : null}
+
+                        {payment === "cash" ? (
+                          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+                            Abonarás{" "}
+                            <strong>{formatEur(shippingQuote.totalEur)}</strong>{" "}
+                            en el mostrador de Switch Skate Shop Bilbao al
+                            recoger tu pedido.
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {/* Right 4 cols: Real-Time Cart & Shipping Breakdown */}
+                    <div className="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-sm sticky top-28 space-y-5">
+                      <h3 className="font-display font-black text-base uppercase text-[#181F26]">
+                        Resumen Definitivo
+                      </h3>
+
+                      {renderFreeShippingBanner()}
+
+                      <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 pr-1">
+                        {cart.map(({ product, quantity }) => (
+                          <div
+                            key={product.id}
+                            className="py-2.5 flex items-center justify-between text-xs gap-2"
+                          >
+                            <span className="text-slate-700 font-medium">
+                              {quantity}× {product.name}
+                            </span>
+                            <strong className="text-slate-900 shrink-0">
+                              {formatEur(
+                                centsToEur(
+                                  eurToCents(product.price_eur) * quantity
+                                )
+                              )}
+                            </strong>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="space-y-2.5 text-sm border-t border-slate-100 pt-4">
+                        <div className="flex justify-between text-slate-600">
+                          <span>Subtotal de productos</span>
+                          <strong>{formatEur(shippingQuote.subtotalEur)}</strong>
+                        </div>
+
+                        {shippingQuote.discountCents > 0 ? (
+                          <div className="flex justify-between text-emerald-600 font-semibold">
+                            <span>Descuentos aplicados ({appliedPromo})</span>
+                            <span>-{formatEur(shippingQuote.discountEur)}</span>
+                          </div>
+                        ) : null}
+
+                        <div className="flex justify-between text-slate-600">
+                          <span>
+                            Coste del envío
+                            {shippingQuote.method
+                              ? ` (${shippingQuote.method.name})`
+                              : ""}
+                          </span>
+                          <strong>
+                            {deliveryMode === "home_shipping" &&
+                            !shippingQuote.canCheckout &&
+                            shippingQuote.destinationValidation?.reasonCode !==
+                              "MISSING_POSTAL_CODE" ? (
+                              <span className="text-rose-600 text-xs">
+                                No disponible
+                              </span>
+                            ) : shippingQuote.shippingCostCents === 0 ? (
+                              <span className="text-emerald-700">
+                                0,00 € (GRATIS)
+                              </span>
+                            ) : (
+                              formatEur(shippingQuote.shippingEur)
+                            )}
+                          </strong>
+                        </div>
+
+                        {shippingQuote.bulkySurchargeCents > 0 ? (
+                          <div className="flex justify-between text-amber-700 text-xs">
+                            <span>Incluye suplemento voluminoso</span>
+                            <span>
+                              +
+                              {formatEur(
+                                centsToEur(shippingQuote.bulkySurchargeCents)
+                              )}
+                            </span>
+                          </div>
+                        ) : null}
+
+                        {shippingQuote.estimatedDaysLabel ? (
+                          <div className="flex justify-between text-slate-500 text-xs">
+                            <span>Plazo orientativo</span>
+                            <span className="font-semibold text-slate-700">
+                              {shippingQuote.estimatedDaysLabel}
+                            </span>
+                          </div>
+                        ) : null}
+
+                        <div className="pt-3 border-t-2 border-[#181F26] flex justify-between items-center">
+                          <span className="font-display font-black text-base uppercase text-[#181F26]">
+                            TOTAL
+                          </span>
+                          <span className="font-display font-black text-2xl text-[#181F26]">
+                            {formatEur(shippingQuote.totalEur)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {errorMsg ? (
+                        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+                          {errorMsg}
+                        </div>
+                      ) : null}
+
+                      <button
+                        type="submit"
+                        disabled={submitting || !shippingQuote.canCheckout}
+                        className="w-full py-4 px-6 rounded-full bg-brand-mint hover:bg-brand-mintHover disabled:opacity-50 disabled:cursor-not-allowed text-[#0F172A] font-display font-black text-xs sm:text-sm uppercase tracking-wider shadow-md transition-all"
+                      >
+                        {submitting
+                          ? "Validando y procesando..."
+                          : !shippingQuote.canCheckout
+                          ? deliveryMode === "home_shipping" &&
+                            !postalCode.trim()
+                            ? "Introduce tu código postal"
+                            : "Destino de envío bloqueado"
+                          : `Finalizar Pedido · ${formatEur(
+                              shippingQuote.totalEur
+                            )}`}
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
+
+                {/* ============================================================ */}
+                {/* STEP 4: ORDER COMPLETED + HONEST STATUS + TRACKING LINK      */}
+                {/* ============================================================ */}
+                {step === "success" && completedOrder ? (
+                  <div className="max-w-2xl mx-auto bg-white rounded-3xl border border-slate-200 shadow-lg p-7 sm:p-10 text-center space-y-6">
+                    <div className="w-16 h-16 rounded-2xl bg-brand-mint/25 text-emerald-700 flex items-center justify-center mx-auto">
+                      <CheckCircle2 className="w-9 h-9" />
+                    </div>
+
+                    <div>
+                      <span className="inline-block px-3.5 py-1 rounded-full bg-brand-blue text-white font-display font-bold text-xs uppercase tracking-widest">
+                        PEDIDO {completedOrder.order_number}
+                      </span>
+                      <h2 className="font-display font-black text-2xl sm:text-3xl uppercase text-[#181F26] mt-3">
+                        ¡Pedido registrado con éxito!
+                      </h2>
+                      <p className="text-sm text-slate-600 mt-2">
+                        Gracias por confiar en Switch Skate Shop Bilbao,{" "}
+                        <strong>{completedOrder.customer_name}</strong>.
+                      </p>
+                    </div>
+
+                    {/* Honest Notification & Shipping Status Cards */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-left">
+                      <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 space-y-1.5">
+                        <div className="flex items-center gap-2 text-xs font-display font-bold uppercase text-brand-blue">
+                          <Mail className="w-4 h-4" />
+                          <span>
+                            {completedOrder.email_sent
+                              ? "Confirmación enviada por Email"
+                              : "Recibo del Pedido"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-700 leading-relaxed">
+                          {completedOrder.email_sent ? (
+                            <>
+                              Se ha enviado el correo de confirmación a{" "}
+                              <strong>{completedOrder.customer_email}</strong>.
+                            </>
+                          ) : (
+                            <>
+                              Tu pedido ha quedado asociado a{" "}
+                              <strong>{completedOrder.customer_email}</strong>.
+                              (El envío de emails externos está desactivado
+                              mientras no se configure{" "}
+                              <code>RESEND_API_KEY</code>).
+                            </>
+                          )}
+                        </p>
+                        {emailPreviewHtml ? (
+                          <button
+                            type="button"
+                            onClick={() => setShowEmailModal(true)}
+                            className="text-[11px] font-bold text-brand-blue underline pt-1"
+                          >
+                            Ver comprobante HTML del pedido →
+                          </button>
+                        ) : null}
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1.5">
+                        <div className="flex items-center gap-2 text-xs font-display font-bold uppercase text-emerald-800">
+                          <Package className="w-4 h-4" />
+                          <span>
+                            Estado:{" "}
+                            {SHIPPING_STATUS_LABELS[
+                              completedOrder.shipping_status
+                            ] || "Pendiente de preparación"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-700 leading-relaxed">
+                          {completedOrder.shipping_method_name ||
+                            FULFILLMENT_LABELS[
+                              completedOrder.fulfillment_method
+                            ]}
+                          {completedOrder.shipping_estimated_days
+                            ? ` · Plazo: ${completedOrder.shipping_estimated_days}`
+                            : ""}
+                        </p>
+                        <Link
+                          href="/mis-pedidos"
+                          onClick={closeFullScreenOrder}
+                          className="inline-block text-[11px] font-bold text-emerald-800 underline pt-1"
+                        >
+                          Consultar estado y seguimiento →
+                        </Link>
+                      </div>
+                    </div>
+
+                    {/* Immutable Snapshot Receipt */}
+                    <div className="bg-slate-50 rounded-2xl border border-slate-200 p-5 text-left space-y-2 text-xs sm:text-sm">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Entrega:</span>
+                        <strong className="text-slate-900">
+                          {completedOrder.shipping_method_name ||
+                            FULFILLMENT_LABELS[
+                              completedOrder.fulfillment_method
+                            ]}
+                        </strong>
+                      </div>
+                      {completedOrder.fulfillment_method === "pickup" ? (
+                        <div className="flex justify-between gap-3">
+                          <span className="text-slate-500 shrink-0">
+                            Tienda:
+                          </span>
+                          <span className="text-slate-800 text-right font-medium">
+                            {completedOrder.shipping_address.pickup_store}
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex justify-between gap-3">
+                          <span className="text-slate-500 shrink-0">
+                            Destino:
+                          </span>
+                          <span className="text-slate-800 text-right font-medium">
+                            {completedOrder.shipping_address.address_line}
+                            {completedOrder.shipping_address.floor_door
+                              ? `, ${completedOrder.shipping_address.floor_door}`
+                              : ""}
+                            {" · "}
+                            {completedOrder.shipping_address.postal_code}{" "}
+                            {completedOrder.shipping_address.city} (
+                            {completedOrder.shipping_address.province})
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Subtotal:</span>
+                        <strong>{formatEur(completedOrder.subtotal_eur)}</strong>
+                      </div>
+                      {completedOrder.discount_eur > 0 ? (
+                        <div className="flex justify-between text-emerald-700">
+                          <span>Descuento:</span>
+                          <strong>
+                            -{formatEur(completedOrder.discount_eur)}
+                          </strong>
+                        </div>
+                      ) : null}
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Envío:</span>
+                        <strong>
+                          {completedOrder.shipping_eur === 0
+                            ? "0,00 € (GRATIS)"
+                            : formatEur(completedOrder.shipping_eur)}
+                        </strong>
+                      </div>
+                      <div className="flex justify-between pt-2 border-t border-slate-200 text-base font-display font-black text-[#181F26]">
+                        <span>Total pagado:</span>
+                        <span>{formatEur(completedOrder.total_eur)}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                      <Link
+                        href="/mis-pedidos"
+                        onClick={closeFullScreenOrder}
+                        className="px-6 py-3.5 rounded-full bg-[#181F26] hover:bg-slate-800 text-white font-display font-black text-xs uppercase tracking-wider"
+                      >
+                        Ver seguimiento de mis pedidos
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={closeFullScreenOrder}
+                        className="px-7 py-3.5 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs uppercase tracking-wider"
+                      >
+                        Volver a la tienda
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+
+          {/* Modal Preview of Order Receipt HTML */}
+          <AnimatePresence>
+            {showEmailModal && emailPreviewHtml ? (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[60] bg-black/65 flex items-center justify-center p-4"
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.94, y: 14 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95, y: 12 }}
+                  transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+                  className="bg-white rounded-3xl max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden shadow-2xl"
+                >
+                  <div className="px-6 py-4 bg-[#181F26] text-white flex items-center justify-between">
+                    <span className="text-xs font-display font-bold uppercase tracking-wider">
+                      Comprobante del Pedido
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setPayment("cash")}
-                      className={`text-left p-5 rounded-2xl border-2 transition-all ${
-                        payment === "cash"
-                          ? "border-brand-blue bg-sky-50/70"
-                          : "border-slate-200 hover:border-slate-300"
-                      }`}
+                      onClick={() => setShowEmailModal(false)}
+                      className="p-1.5 rounded-full hover:bg-white/15"
                     >
-                      <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center mb-3">
-                        <Banknote className="w-5 h-5" />
-                      </div>
-                      <div className="font-display font-extrabold text-sm uppercase text-[#181F26]">
-                        Efectivo
-                      </div>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Paga al recibir tu Delivery o en Pickup
-                      </p>
+                      <X className="w-4 h-4" />
                     </button>
-                  ) : (
-                    <div className="text-left p-5 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed">
-                      <div className="w-10 h-10 rounded-xl bg-slate-300 text-slate-500 flex items-center justify-center mb-3">
-                        <Banknote className="w-5 h-5" />
-                      </div>
-                      <div className="font-display font-extrabold text-sm uppercase text-slate-500">
-                        Efectivo
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-1">
-                        Solo disponible para Pickup o Delivery local
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Payment Method Contextual UI */}
-                {payment === "stripe" ? (
-                  <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                        Datos de Tarjeta · Stripe Checkout
-                      </span>
-                      <span className="text-[11px] font-semibold text-indigo-600">
-                        Cifrado SSL 256-bit
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div className="sm:col-span-2">
-                        <input
-                          type="text"
-                          value={cardNumber}
-                          onChange={(e) => setCardNumber(e.target.value)}
-                          placeholder="Número de tarjeta"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900"
-                        />
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          value={cardExpiry}
-                          onChange={(e) => setCardExpiry(e.target.value)}
-                          placeholder="MM/AA"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
-                        />
-                        <input
-                          type="text"
-                          value={cardCvc}
-                          onChange={(e) => setCardCvc(e.target.value)}
-                          placeholder="CVC"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
-                        />
-                      </div>
-                    </div>
                   </div>
-                ) : null}
-
-                {payment === "paypal" ? (
-                  <div className="p-4 rounded-2xl bg-[#003087]/5 border border-[#003087]/20 text-xs text-slate-700">
-                    Al confirmar, procesaremos el cobro seguro de{" "}
-                    <strong>{formatEur(totalEur)}</strong> mediante{" "}
-                    <strong>PayPal Express</strong> asociado a tu pedido.
-                  </div>
-                ) : null}
-
-                {payment === "cash" ? (
-                  <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
-                    Abonarás <strong>{formatEur(totalEur)}</strong> en efectivo{" "}
-                    {fulfillment === "pickup"
-                      ? "directamente en el mostrador de Switch Skate Shop al retirar."
-                      : "directamente a nuestro rider repartidor al entregarte el pedido."}
-                  </div>
-                ) : null}
-              </div>
-            </div>
-
-            {/* Right 4 cols: Final Totals & Submit Button */}
-            <div className="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-sm sticky top-28 space-y-5">
-              <h3 className="font-display font-black text-base uppercase text-[#181F26]">
-                Total a Confirmar
-              </h3>
-
-              <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 pr-1">
-                {cart.map(({ product, quantity }) => (
-                  <div
-                    key={product.id}
-                    className="py-2.5 flex items-center justify-between text-xs"
-                  >
-                    <span className="text-slate-700 font-medium">
-                      {quantity}× {product.name}
-                    </span>
-                    <strong className="text-slate-900">
-                      {formatEur(product.price_eur * quantity)}
-                    </strong>
-                  </div>
-                ))}
-              </div>
-
-              <div className="space-y-2.5 text-sm border-t border-slate-100 pt-4">
-                <div className="flex justify-between text-slate-600">
-                  <span>Subtotal</span>
-                  <strong>{formatEur(subtotalEur)}</strong>
-                </div>
-                {discountEur > 0 ? (
-                  <div className="flex justify-between text-emerald-600 font-semibold">
-                    <span>Descuento ({appliedPromo})</span>
-                    <span>-{formatEur(discountEur)}</span>
-                  </div>
-                ) : null}
-                <div className="flex justify-between text-slate-600">
-                  <span>{FULFILLMENT_LABELS[fulfillment]}</span>
-                  <strong>
-                    {shippingEur === 0 ? "GRATIS" : formatEur(shippingEur)}
-                  </strong>
-                </div>
-                <div className="flex justify-between text-slate-600 text-xs">
-                  <span>Método de pago</span>
-                  <span className="font-bold text-slate-800">
-                    {PAYMENT_LABELS[payment]}
-                  </span>
-                </div>
-                <div className="pt-3 border-t-2 border-[#181F26] flex justify-between items-center">
-                  <span className="font-display font-black text-base uppercase text-[#181F26]">
-                    TOTAL
-                  </span>
-                  <span className="font-display font-black text-2xl text-[#181F26]">
-                    {formatEur(totalEur)}
-                  </span>
-                </div>
-              </div>
-
-              {errorMsg ? (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
-                  {errorMsg}
-                </div>
-              ) : null}
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-4 px-6 rounded-full bg-brand-mint hover:bg-brand-mintHover disabled:opacity-60 text-[#0F172A] font-display font-black text-xs sm:text-sm uppercase tracking-wider shadow-md transition-all"
-              >
-                {submitting
-                  ? "Procesando orden..."
-                  : `Confirmar y Pagar ${formatEur(totalEur)}`}
-              </button>
-            </div>
-          </form>
-        ) : null}
-
-        {/* ============================================================ */}
-        {/* STEP 4: ORDER COMPLETED + RESEND + ADMIN BOT CONFIRMATION    */}
-        {/* ============================================================ */}
-        {step === "success" && completedOrder ? (
-          <div className="max-w-2xl mx-auto bg-white rounded-3xl border border-slate-200 shadow-lg p-7 sm:p-10 text-center space-y-6">
-            <div className="w-16 h-16 rounded-2xl bg-brand-mint/25 text-emerald-700 flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-9 h-9" />
-            </div>
-
-            <div>
-              <span className="inline-block px-3.5 py-1 rounded-full bg-brand-blue text-white font-display font-bold text-xs uppercase tracking-widest">
-                ORDEN {completedOrder.order_number}
-              </span>
-              <h2 className="font-display font-black text-2xl sm:text-3xl uppercase text-[#181F26] mt-3">
-                ¡Pedido completado con éxito!
-              </h2>
-              <p className="text-sm text-slate-600 mt-2">
-                Gracias por patinar con Switch Skate Shop,{" "}
-                <strong>{completedOrder.customer_name}</strong>.
-              </p>
-            </div>
-
-            {/* Automated Resend + Admin Bot Notification Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-left">
-              <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 space-y-1.5">
-                <div className="flex items-center gap-2 text-xs font-display font-bold uppercase text-brand-blue">
-                  <Mail className="w-4 h-4" />
-                  <span>Correo Resend Enviado</span>
-                </div>
-                <p className="text-xs text-slate-700 leading-relaxed">
-                  Hemos enviado el recibo automatizado al correo de tu cuenta:{" "}
-                  <strong>{completedOrder.customer_email}</strong>
-                </p>
-                {emailPreviewHtml ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowEmailModal(true)}
-                    className="text-[11px] font-bold text-brand-blue underline pt-1"
-                  >
-                    Ver correo generado por Resend →
-                  </button>
-                ) : null}
-              </div>
-
-              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1.5">
-                <div className="flex items-center gap-2 text-xs font-display font-bold uppercase text-emerald-800">
-                  <Bot className="w-4 h-4" />
-                  <span>Equipo en Preparación</span>
-                </div>
-                <p className="text-xs text-slate-700 leading-relaxed">
-                  Nuestro equipo ya recibió el aviso instantáneo de tu pedido y
-                  estamos alistando tus productos.
-                </p>
-                {user?.role === "admin" ? (
-                  <Link
-                    href="/admin"
-                    onClick={closeFullScreenOrder}
-                    className="inline-block text-[11px] font-bold text-emerald-800 underline pt-1"
-                  >
-                    Ver orden en Panel de Admin →
-                  </Link>
-                ) : null}
-              </div>
-            </div>
-
-            {/* Summary Receipt */}
-            <div className="bg-slate-50 rounded-2xl border border-slate-200 p-5 text-left space-y-2 text-xs sm:text-sm">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Modalidad de entrega:</span>
-                <strong className="text-slate-900">
-                  {FULFILLMENT_LABELS[completedOrder.fulfillment_method]}
-                </strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Método de pago:</span>
-                <strong className="text-slate-900">
-                  {PAYMENT_LABELS[completedOrder.payment_method]}
-                </strong>
-              </div>
-              <div className="flex justify-between pt-2 border-t border-slate-200 text-base font-display font-black text-[#181F26]">
-                <span>Total orden:</span>
-                <span>{formatEur(completedOrder.total_eur)}</span>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={closeFullScreenOrder}
-                className="px-8 py-3.5 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs uppercase tracking-wider"
-              >
-                Volver a la tienda
-              </button>
-            </div>
-          </div>
-        ) : null}
-          </motion.div>
-        </AnimatePresence>
-      </div>
-
-      {/* Modal Preview of Automated Resend Email */}
-      <AnimatePresence>
-        {showEmailModal && emailPreviewHtml ? (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[60] bg-black/65 flex items-center justify-center p-4"
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 14 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 12 }}
-              transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-              className="bg-white rounded-3xl max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden shadow-2xl"
-            >
-              <div className="px-6 py-4 bg-[#181F26] text-white flex items-center justify-between">
-                <span className="text-xs font-display font-bold uppercase tracking-wider">
-                  Vista Previa · Correo Automatizado Resend
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowEmailModal(false)}
-                  className="p-1.5 rounded-full hover:bg-white/15"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <iframe
-                title="Vista previa correo Resend"
-                srcDoc={emailPreviewHtml}
-                className="w-full h-[65vh] border-0"
-              />
-            </motion.div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+                  <iframe
+                    title="Comprobante del pedido"
+                    srcDoc={emailPreviewHtml}
+                    className="w-full h-[65vh] border-0"
+                  />
+                </motion.div>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
         </motion.div>
       ) : null}
     </AnimatePresence>

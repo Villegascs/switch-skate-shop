@@ -22,6 +22,7 @@ import {
   ShoppingBag,
   Trash2,
   TrendingUp,
+  Truck,
   Upload,
   Users,
   X,
@@ -32,21 +33,29 @@ import {
   Customer,
   FULFILLMENT_LABELS,
   LookbookItem,
-  ORDER_STATUS_LABELS,
   Order,
-  OrderStatus,
   PAYMENT_LABELS,
+  PAYMENT_STATUS_LABELS,
+  PaymentStatus,
   Product,
   ProductCategory,
   PromotionCampaign,
+  SHIPPING_STATUS_LABELS,
+  ShippingMethod,
+  ShippingStatus,
+  ShippingZone,
+  centsToEur,
+  eurToCents,
   formatEur,
   getProductGallery,
 } from "@/lib/types";
+import { KNOWN_CARRIERS, suggestCarrierTrackingUrl } from "@/lib/shipping/carriers";
+import { AdminShippingSection } from "./AdminShippingSection";
 import { SkateProductVisual } from "./SkateProductVisual";
 import { useShop } from "@/context/ShopContext";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
-type AdminTab = "orders" | "inventory" | "lookbook" | "customers";
+type AdminTab = "orders" | "shipping" | "inventory" | "lookbook" | "customers";
 
 const VARIANT_OPTIONS = [
   { value: "kind-chaos", label: "Tabla Dual: Kind Chaos (Azul/Menta)" },
@@ -70,6 +79,9 @@ export function AdminDashboardClient({
   initialPromotions,
   initialBotLogs,
   initialLookbook,
+  initialShippingZones = [],
+  initialShippingMethods = [],
+  servicesConfigured = { resend: false, telegram: false },
 }: {
   initialProducts: Product[];
   initialOrders: Order[];
@@ -77,6 +89,9 @@ export function AdminDashboardClient({
   initialPromotions: PromotionCampaign[];
   initialBotLogs: BotNotificationLog[];
   initialLookbook: LookbookItem[];
+  initialShippingZones?: ShippingZone[];
+  initialShippingMethods?: ShippingMethod[];
+  servicesConfigured?: { resend: boolean; telegram: boolean };
 }) {
   const router = useRouter();
   const { logout } = useShop();
@@ -88,6 +103,14 @@ export function AdminDashboardClient({
     useState<PromotionCampaign[]>(initialPromotions);
   const [botLogs, setBotLogs] = useState<BotNotificationLog[]>(initialBotLogs);
   const [lookbook, setLookbook] = useState<LookbookItem[]>(initialLookbook);
+  const [shippingZones, setShippingZones] =
+    useState<ShippingZone[]>(initialShippingZones);
+  const [shippingMethods, setShippingMethods] =
+    useState<ShippingMethod[]>(initialShippingMethods);
+  const [trackingDrafts, setTrackingDrafts] = useState<
+    Record<string, { carrier_name: string; tracking_number: string; tracking_url: string }>
+  >({});
+  const [savingTrackingId, setSavingTrackingId] = useState<string | null>(null);
   const [uploadingLookId, setUploadingLookId] = useState<string | null>(null);
 
   // Product Modal State
@@ -133,11 +156,12 @@ export function AdminDashboardClient({
     async (announceNewOrder = false) => {
       setIsAutoSyncing(true);
       try {
-        const [prodRes, ordRes, promoRes, lbRes] = await Promise.all([
+        const [prodRes, ordRes, promoRes, lbRes, shipRes] = await Promise.all([
           fetch("/api/products?all=1", { cache: "no-store" }),
           fetch("/api/orders?scope=admin", { cache: "no-store" }),
           fetch("/api/admin/promotions", { cache: "no-store" }),
           fetch("/api/lookbook", { cache: "no-store" }),
+          fetch("/api/admin/shipping", { cache: "no-store" }),
         ]);
         if (prodRes.ok) {
           const d = await prodRes.json();
@@ -166,6 +190,11 @@ export function AdminDashboardClient({
         if (lbRes.ok) {
           const d = await lbRes.json();
           if (d.lookbook) setLookbook(d.lookbook);
+        }
+        if (shipRes.ok) {
+          const d = await shipRes.json();
+          if (d.zones) setShippingZones(d.zones);
+          if (d.methods) setShippingMethods(d.methods);
         }
       } catch {
         // ignore transient network blip
@@ -224,6 +253,16 @@ export function AdminDashboardClient({
             { event: "*", schema: "public", table: "lookbook_items" },
             () => scheduleDebouncedSync(false)
           )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "shipping_zones" },
+            () => scheduleDebouncedSync(false)
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "shipping_methods" },
+            () => scheduleDebouncedSync(false)
+          )
           .subscribe()
       : null;
 
@@ -261,19 +300,90 @@ export function AdminDashboardClient({
   const lowStockCount = products.filter((p) => p.stock <= 8).length;
 
   // ============================================
-  // HANDLERS: ORDERS & BOT
+  // HANDLERS: ORDERS, INDEPENDENT PAYMENT/SHIPPING STATUS & TRACKING
   // ============================================
-  async function handleOrderStatusChange(orderId: string, status: OrderStatus) {
+  async function handleShippingStatusChange(
+    orderId: string,
+    shipping_status: ShippingStatus
+  ) {
     const res = await fetch("/api/orders", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderId, order_status: status }),
+      body: JSON.stringify({ orderId, shipping_status }),
     });
     if (res.ok) {
+      const data = (await res.json()) as {
+        order: Order;
+        notification?: { sent: boolean; mode: string };
+      };
       setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, order_status: status } : o))
+        prev.map((o) => (o.id === orderId ? data.order : o))
       );
-      notify(`Estado actualizado a: ${ORDER_STATUS_LABELS[status]}`);
+      const emailNote = data.notification?.sent
+        ? " · Cliente notificado por email"
+        : "";
+      notify(
+        `Envío actualizado a: ${SHIPPING_STATUS_LABELS[shipping_status]}${emailNote}`
+      );
+    }
+  }
+
+  async function handlePaymentStatusChange(
+    orderId: string,
+    payment_status: PaymentStatus
+  ) {
+    const res = await fetch("/api/orders", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderId, payment_status, notifyCustomer: false }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { order: Order };
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? data.order : o))
+      );
+      notify(`Estado de pago: ${PAYMENT_STATUS_LABELS[payment_status]}`);
+    }
+  }
+
+  async function handleSaveOrderTracking(order: Order) {
+    const draft = trackingDrafts[order.id] ?? {
+      carrier_name: order.carrier_name || "",
+      tracking_number: order.tracking_number || "",
+      tracking_url: order.tracking_url || "",
+    };
+    setSavingTrackingId(order.id);
+    try {
+      const autoUrl =
+        draft.tracking_url.trim() ||
+        suggestCarrierTrackingUrl(draft.carrier_name, draft.tracking_number);
+      const res = await fetch("/api/orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: order.id,
+          carrier_name: draft.carrier_name,
+          tracking_number: draft.tracking_number,
+          tracking_url: autoUrl,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { order: Order };
+        setOrders((prev) =>
+          prev.map((o) => (o.id === order.id ? data.order : o))
+        );
+        setTrackingDrafts((prev) => ({
+          ...prev,
+          [order.id]: {
+            carrier_name: data.order.carrier_name || "",
+            tracking_number: data.order.tracking_number || "",
+            tracking_url: data.order.tracking_url || "",
+          },
+        }));
+        notify(`Seguimiento guardado para #${order.order_number}`);
+      }
+    } finally {
+      setSavingTrackingId(null);
     }
   }
 
@@ -281,12 +391,16 @@ export function AdminDashboardClient({
     setTestingBot(true);
     try {
       const res = await fetch("/api/admin/bot-test", { method: "POST" });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.log) {
-          setBotLogs((prev) => [data.log, ...prev]);
-        }
-        notify("Aviso de prueba enviado al Bot de Telegram");
+      const data = await res.json();
+      if (data.log) {
+        setBotLogs((prev) => [data.log, ...prev]);
+      }
+      if (data.ok) {
+        notify("Aviso real enviado al Bot de Telegram");
+      } else if (data.mode === "not_configured") {
+        notify("Telegram no configurado (falta TELEGRAM_BOT_TOKEN en entorno)");
+      } else {
+        notify("Error al conectar con Telegram");
       }
     } finally {
       setTestingBot(false);
@@ -546,8 +660,13 @@ export function AdminDashboardClient({
         {[
           {
             id: "orders" as AdminTab,
-            label: `Vista de Órdenes & Bot (${orders.length})`,
+            label: `Pedidos (${orders.length})`,
             icon: PackageCheck,
+          },
+          {
+            id: "shipping" as AdminTab,
+            label: `Envíos (${shippingMethods.filter((m) => m.enabled).length}/${shippingMethods.length})`,
+            icon: Truck,
           },
           {
             id: "inventory" as AdminTab,
@@ -622,109 +741,347 @@ export function AdminDashboardClient({
                 </p>
               </div>
             ) : null}
-            {orders.map((order) => (
-              <div
-                key={order.id}
-                className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
-                  <div>
-                    <div className="flex items-center gap-2.5">
-                      <span className="font-display font-black text-base text-[#181F26]">
-                        #{order.order_number}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-sky-100 text-brand-blue">
-                        {FULFILLMENT_LABELS[order.fulfillment_method]}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800">
-                        {PAYMENT_LABELS[order.payment_method]}
-                      </span>
+            {orders.map((order) => {
+              const draft = trackingDrafts[order.id] ?? {
+                carrier_name: order.carrier_name || "",
+                tracking_number: order.tracking_number || "",
+                tracking_url: order.tracking_url || "",
+              };
+              const isPickup = order.fulfillment_method === "pickup";
+
+              return (
+                <div
+                  key={order.id}
+                  className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5"
+                >
+                  {/* Header + Independent Payment & Shipping Status Selectors */}
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-display font-black text-base text-[#181F26]">
+                          #{order.order_number}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-sky-100 text-brand-blue">
+                          {order.shipping_method_name ||
+                            FULFILLMENT_LABELS[order.fulfillment_method]}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-100 text-slate-700">
+                          {PAYMENT_LABELS[order.payment_method]}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Cliente:{" "}
+                        <strong className="text-slate-800">
+                          {order.customer_name}
+                        </strong>{" "}
+                        ({order.customer_email}){" "}
+                        {order.customer_phone ? `· ${order.customer_phone}` : ""}
+                      </p>
                     </div>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Cliente: <strong className="text-slate-800">{order.customer_name}</strong>{" "}
-                      ({order.customer_email}){" "}
-                      {order.customer_phone ? `· ${order.customer_phone}` : ""}
-                    </p>
+
+                    {/* Independent Payment Status & Shipping Status */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div>
+                        <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400 mb-0.5 px-1">
+                          Estado de Pago
+                        </span>
+                        <select
+                          aria-label="Estado de pago"
+                          value={order.payment_status}
+                          onChange={(e) =>
+                            void handlePaymentStatusChange(
+                              order.id,
+                              e.target.value as PaymentStatus
+                            )
+                          }
+                          className="rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-900 focus:outline-none focus:border-emerald-500"
+                        >
+                          {(
+                            Object.keys(
+                              PAYMENT_STATUS_LABELS
+                            ) as PaymentStatus[]
+                          ).map((pst) => (
+                            <option key={pst} value={pst}>
+                              {PAYMENT_STATUS_LABELS[pst]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400 mb-0.5 px-1">
+                          Estado de Envío
+                        </span>
+                        <select
+                          aria-label="Estado de envío"
+                          value={order.shipping_status || "pending_preparation"}
+                          onChange={(e) =>
+                            void handleShippingStatusChange(
+                              order.id,
+                              e.target.value as ShippingStatus
+                            )
+                          }
+                          className="rounded-full border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-bold text-[#144675] focus:outline-none focus:border-brand-blue"
+                        >
+                          {(
+                            Object.keys(
+                              SHIPPING_STATUS_LABELS
+                            ) as ShippingStatus[]
+                          ).map((sst) => (
+                            <option key={sst} value={sst}>
+                              {SHIPPING_STATUS_LABELS[sst]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Status selector */}
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={order.order_status}
-                      onChange={(e) =>
-                        void handleOrderStatusChange(
-                          order.id,
-                          e.target.value as OrderStatus
-                        )
-                      }
-                      className="rounded-full border border-slate-300 bg-slate-50 px-3.5 py-1.5 text-xs font-bold text-[#181F26] focus:outline-none focus:border-brand-blue"
-                    >
-                      {(Object.keys(ORDER_STATUS_LABELS) as OrderStatus[]).map(
-                        (st) => (
-                          <option key={st} value={st}>
-                            {ORDER_STATUS_LABELS[st]}
-                          </option>
-                        )
+                  {/* Items & Delivery Data Snapshot */}
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-4 text-xs">
+                    <div className="md:col-span-6 space-y-1.5">
+                      <div className="text-[10px] font-display font-bold uppercase text-slate-400">
+                        Productos del pedido
+                      </div>
+                      {order.items.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between text-slate-700"
+                        >
+                          <span>
+                            <strong>{item.quantity}×</strong> {item.product_name}
+                          </span>
+                          <span className="font-semibold">
+                            {formatEur(item.line_total_eur)}
+                          </span>
+                        </div>
+                      ))}
+                      <div className="pt-2 border-t border-slate-100 space-y-0.5 text-[11px] text-slate-500">
+                        <div className="flex justify-between">
+                          <span>Subtotal:</span>
+                          <span>{formatEur(order.subtotal_eur)}</span>
+                        </div>
+                        {order.discount_eur > 0 ? (
+                          <div className="flex justify-between text-emerald-700">
+                            <span>Descuento ({order.promo_code}):</span>
+                            <span>-{formatEur(order.discount_eur)}</span>
+                          </div>
+                        ) : null}
+                        <div className="flex justify-between">
+                          <span>Envío (snapshot):</span>
+                          <strong>
+                            {order.shipping_eur === 0
+                              ? "0,00 € (Gratis)"
+                              : formatEur(order.shipping_eur)}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="md:col-span-6 rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-1 text-slate-700">
+                      <div className="text-[10px] font-display font-bold uppercase text-slate-400">
+                        Datos completos de entrega
+                      </div>
+                      {isPickup ? (
+                        <>
+                          <div className="font-bold text-[#181F26]">
+                            Recogida en tienda (Bilbao)
+                          </div>
+                          <div>
+                            {order.shipping_address.pickup_store ||
+                              "Switch Skate Shop Bilbao"}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="font-bold text-[#181F26]">
+                            {order.shipping_address.full_name ||
+                              order.customer_name}{" "}
+                            {order.shipping_address.phone
+                              ? `· ${order.shipping_address.phone}`
+                              : ""}
+                          </div>
+                          <div>
+                            {order.shipping_address.address_line}
+                            {order.shipping_address.floor_door
+                              ? `, ${order.shipping_address.floor_door}`
+                              : ""}
+                          </div>
+                          <div>
+                            <strong>
+                              {order.shipping_address.postal_code}
+                            </strong>{" "}
+                            {order.shipping_address.city} (
+                            {order.shipping_address.province},{" "}
+                            {order.shipping_address.country_name || "España"})
+                          </div>
+                        </>
                       )}
-                    </select>
-                  </div>
-                </div>
-
-                {/* Items */}
-                <div className="space-y-1.5 text-xs">
-                  {order.items.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between text-slate-700"
-                    >
-                      <span>
-                        <strong>{item.quantity}×</strong> {item.product_name}
-                      </span>
-                      <span className="font-semibold">
-                        {formatEur(item.line_total_eur)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Address & Total Footer */}
-                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div className="text-slate-500">
-                    {order.fulfillment_method === "pickup" ? (
-                      <span>
-                        Retiro:{" "}
-                        <strong className="text-slate-700">
-                          {order.shipping_address.pickup_store ||
-                            "Flagship Store"}
-                        </strong>
-                      </span>
-                    ) : (
-                      <span>
-                        Destino:{" "}
-                        <strong className="text-slate-700">
-                          {order.shipping_address.address_line},{" "}
-                          {order.shipping_address.city} (
-                          {order.shipping_address.postal_code})
-                        </strong>
-                      </span>
-                    )}
-                    <div className="flex items-center gap-3 mt-1 text-[11px] text-emerald-700 font-semibold">
-                      <span>✓ Correo Resend enviado</span>
-                      <span>✓ Bot Admin avisado</span>
+                      {order.shipping_estimated_days ? (
+                        <div className="text-[11px] text-brand-blue font-semibold">
+                          Plazo contratado: {order.shipping_estimated_days}
+                        </div>
+                      ) : null}
+                      {order.notes || order.shipping_address.instructions ? (
+                        <div className="text-[11px] text-amber-800 bg-amber-50 rounded-lg px-2 py-1 mt-1">
+                          Instrucciones:{" "}
+                          {order.shipping_address.instructions || order.notes}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
 
-                  <div className="text-right">
-                    <span className="block text-[10px] uppercase text-slate-400 font-bold">
-                      Total Orden
-                    </span>
-                    <span className="font-display font-black text-lg text-[#181F26]">
-                      {formatEur(order.total_eur)}
-                    </span>
+                  {/* Carrier & Tracking Assignment Box */}
+                  {!isPickup ? (
+                    <div className="rounded-2xl bg-sky-50/60 border border-sky-200/80 p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-display font-bold uppercase tracking-wider text-[#144675] flex items-center gap-1.5">
+                          <Truck className="w-3.5 h-3.5" />
+                          Seguimiento del Envío (Visible para el cliente)
+                        </span>
+                        {order.tracking_url ? (
+                          <a
+                            href={order.tracking_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[11px] font-bold text-brand-blue underline inline-flex items-center gap-1"
+                          >
+                            Abrir tracking <ExternalLink className="w-3 h-3" />
+                          </a>
+                        ) : null}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                        <div className="sm:col-span-3">
+                          <input
+                            type="text"
+                            list={`carriers-${order.id}`}
+                            value={draft.carrier_name}
+                            onChange={(e) => {
+                              const nextCarrier = e.target.value;
+                              const suggested =
+                                draft.tracking_url ||
+                                suggestCarrierTrackingUrl(
+                                  nextCarrier,
+                                  draft.tracking_number
+                                );
+                              setTrackingDrafts((prev) => ({
+                                ...prev,
+                                [order.id]: {
+                                  ...draft,
+                                  carrier_name: nextCarrier,
+                                  tracking_url: suggested,
+                                },
+                              }));
+                            }}
+                            placeholder="Transportista (ej. SEUR)"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900"
+                          />
+                          <datalist id={`carriers-${order.id}`}>
+                            {KNOWN_CARRIERS.map((c) => (
+                              <option key={c.code} value={c.label} />
+                            ))}
+                          </datalist>
+                        </div>
+
+                        <div className="sm:col-span-3">
+                          <input
+                            type="text"
+                            value={draft.tracking_number}
+                            onChange={(e) => {
+                              const nextNum = e.target.value;
+                              const suggested = suggestCarrierTrackingUrl(
+                                draft.carrier_name,
+                                nextNum
+                              );
+                              setTrackingDrafts((prev) => ({
+                                ...prev,
+                                [order.id]: {
+                                  ...draft,
+                                  tracking_number: nextNum,
+                                  tracking_url:
+                                    suggested || draft.tracking_url,
+                                },
+                              }));
+                            }}
+                            placeholder="Nº seguimiento"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-mono text-slate-900"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-4">
+                          <input
+                            type="url"
+                            value={draft.tracking_url}
+                            onChange={(e) =>
+                              setTrackingDrafts((prev) => ({
+                                ...prev,
+                                [order.id]: {
+                                  ...draft,
+                                  tracking_url: e.target.value,
+                                },
+                              }))
+                            }
+                            placeholder="https://... enlace de seguimiento"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <button
+                            type="button"
+                            disabled={savingTrackingId === order.id}
+                            onClick={() => void handleSaveOrderTracking(order)}
+                            className="w-full h-full py-2 px-3 rounded-xl bg-[#181F26] hover:bg-slate-800 text-brand-mint text-[11px] font-display font-bold uppercase tracking-wider"
+                          >
+                            {savingTrackingId === order.id
+                              ? "..."
+                              : "Guardar"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* Honest Notification Status & Total Footer */}
+                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
+                      <span
+                        className={
+                          order.email_sent
+                            ? "text-emerald-700"
+                            : "text-slate-400"
+                        }
+                      >
+                        {order.email_sent
+                          ? "✓ Email enviado (Resend)"
+                          : "• Email externo no enviado (Resend no configurado)"}
+                      </span>
+                      <span
+                        className={
+                          order.bot_notified
+                            ? "text-emerald-700"
+                            : "text-slate-400"
+                        }
+                      >
+                        {order.bot_notified
+                          ? "✓ Alerta Telegram enviada"
+                          : "• Registrado en panel (Telegram no configurado)"}
+                      </span>
+                    </div>
+
+                    <div className="text-right">
+                      <span className="block text-[10px] uppercase text-slate-400 font-bold">
+                        Total Pedido
+                      </span>
+                      <span className="font-display font-black text-lg text-[#181F26]">
+                        {formatEur(order.total_eur)}
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* Live Telegram Bot Notifications Feed (4 cols) */}
@@ -738,8 +1095,16 @@ export function AdminDashboardClient({
                   <h3 className="font-display font-bold text-xs uppercase tracking-wider">
                     Bot de Notificaciones
                   </h3>
-                  <span className="text-[11px] text-brand-mint">
-                    Telegram Bot · Activo
+                  <span
+                    className={`text-[11px] ${
+                      servicesConfigured.telegram
+                        ? "text-brand-mint"
+                        : "text-amber-300"
+                    }`}
+                  >
+                    {servicesConfigured.telegram
+                      ? "Telegram Bot · Conectado"
+                      : "Registro interno (Telegram sin configurar)"}
                   </span>
                 </div>
               </div>
@@ -782,6 +1147,19 @@ export function AdminDashboardClient({
             </div>
           </div>
         </div>
+      ) : null}
+
+      {/* ================================================================ */}
+      {/* TAB 1B: SHIPPING ZONES, RATES, THRESHOLDS & BULKY RULES          */}
+      {/* ================================================================ */}
+      {tab === "shipping" ? (
+        <AdminShippingSection
+          zones={shippingZones}
+          methods={shippingMethods}
+          onZonesChange={setShippingZones}
+          onMethodsChange={setShippingMethods}
+          notify={notify}
+        />
       ) : null}
 
       {/* ================================================================ */}
@@ -844,8 +1222,18 @@ export function AdminDashboardClient({
                             />
                           </div>
                           <div>
-                            <div className="font-display font-bold text-xs uppercase text-[#181F26]">
-                              {prod.name}
+                            <div className="font-display font-bold text-xs uppercase text-[#181F26] flex items-center gap-1.5">
+                              <span>{prod.name}</span>
+                              {prod.is_bulky ? (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                                  VOLUMINOSO
+                                </span>
+                              ) : null}
+                              {prod.shipping_restricted ? (
+                                <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[9px] font-bold">
+                                  SOLO TIENDA
+                                </span>
+                              ) : null}
                             </div>
                             <div className="text-[11px] text-slate-400">
                               {prod.subtitle}
@@ -1822,6 +2210,68 @@ export function AdminDashboardClient({
                   }
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
                 />
+              </div>
+
+              {/* Bulky / Shipping Restrictions Box */}
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
+                <div className="text-[11px] font-display font-bold uppercase text-slate-700">
+                  Logística y Envío (Productos Voluminosos)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                  <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editingProduct.is_bulky)}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          is_bulky: e.target.checked,
+                        })
+                      }
+                    />
+                    <span>Producto voluminoso</span>
+                  </label>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                      Suplemento envío por unidad (€)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      disabled={!editingProduct.is_bulky}
+                      value={centsToEur(
+                        editingProduct.bulky_surcharge_cents ?? 0
+                      )}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          bulky_surcharge_cents: eurToCents(
+                            Number(e.target.value || 0)
+                          ),
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 disabled:opacity-50"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingProduct.shipping_restricted)}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        shipping_restricted: e.target.checked,
+                      })
+                    }
+                  />
+                  <span>
+                    Restringir envío a domicilio (solo Recogida en tienda Bilbao)
+                  </span>
+                </label>
               </div>
 
               <div className="flex items-center gap-6 pt-1">

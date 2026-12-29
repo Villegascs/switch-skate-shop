@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Unbounded, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { ShopProvider } from "@/context/ShopContext";
 import { Navbar } from "@/components/Navbar";
@@ -9,22 +8,10 @@ import { AuthModal } from "@/components/AuthModal";
 import { FloatingCartBar } from "@/components/FloatingCartBar";
 import { SmoothScroll } from "@/components/SmoothScroll";
 
-const unbounded = Unbounded({
-  subsets: ["latin"],
-  weight: ["600", "700", "800", "900"],
-  variable: "--font-unbounded",
-});
-
-const plusJakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  variable: "--font-plus-jakarta",
-});
-
 export const metadata: Metadata = {
-  title: "Switch Skate Shop | Skateboards, Gorros Skater & Hardware",
+  title: "Switch Skate Shop Bilbao | Skateboards, Gorros Skater & Hardware",
   description:
-    "Tienda especializada en Skateboards Pro de 7 láminas, Gorros de Skater Fisherman, Setups Completos y Cultura Street.",
+    "Tienda online de skate en Bilbao, España. Skateboards Pro de 7 láminas, Gorros Skater Fisherman, Setups Completos y Hardware con recogida en tienda o envío peninsular.",
 };
 
 export default function RootLayout({
@@ -33,11 +20,20 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="es"
-      suppressHydrationWarning
-      className={`${unbounded.variable} ${plusJakarta.variable}`}
-    >
+    <html lang="es" suppressHydrationWarning>
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link
+          rel="preconnect"
+          href="https://fonts.gstatic.com"
+          crossOrigin="anonymous"
+        />
+        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
+        <link
+          href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Unbounded:wght@600;700;800;900&display=swap"
+          rel="stylesheet"
+        />
+      </head>
       <body suppressHydrationWarning className="min-h-screen flex flex-col">
         <ShopProvider>
           <SmoothScroll />

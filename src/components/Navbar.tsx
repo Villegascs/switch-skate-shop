@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Heart,
   Menu,
+  Package,
   ShoppingBag,
   User,
   X,
@@ -178,9 +179,18 @@ export function Navbar({ variant: _variant }: { variant?: "hero" | "solid" }) {
                 overLightBg ? "border-slate-300" : "border-white/25"
               }`}
             >
-              <span className="text-xs font-semibold truncate max-w-[120px]">
-                {user.full_name}
-              </span>
+              <Link
+                href="/mis-pedidos"
+                className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full transition-colors ${
+                  overLightBg
+                    ? "hover:bg-slate-900/5 text-[#181F26]"
+                    : "hover:bg-white/15 text-white"
+                }`}
+                title="Mis pedidos y seguimiento"
+              >
+                <Package className="w-3.5 h-3.5 text-brand-mint" />
+                <span className="truncate max-w-[110px]">{user.full_name}</span>
+              </Link>
               <button
                 type="button"
                 onClick={() => void logout()}
@@ -244,23 +254,32 @@ export function Navbar({ variant: _variant }: { variant?: "hero" | "solid" }) {
                 {link.label}
               </Link>
             ))}
-            <div className="pt-2 border-t border-white/15 flex items-center justify-between">
+            <div className="pt-2 border-t border-white/15 space-y-2">
               {user ? (
-                <div className="flex items-center justify-between w-full">
-                  <span className="text-xs text-white/85">
-                    Sesión: <strong>{user.email}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void logout();
-                      setMobileOpen(false);
-                    }}
-                    className="text-xs font-bold text-rose-300 uppercase"
+                <>
+                  <Link
+                    href="/mis-pedidos"
+                    onClick={() => setMobileOpen(false)}
+                    className="block py-1.5 text-sm font-display font-bold uppercase tracking-wider text-brand-mint"
                   >
-                    Salir
-                  </button>
-                </div>
+                    Mis pedidos y seguimiento
+                  </Link>
+                  <div className="flex items-center justify-between w-full">
+                    <span className="text-xs text-white/85">
+                      Sesión: <strong>{user.email}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void logout();
+                        setMobileOpen(false);
+                      }}
+                      className="text-xs font-bold text-rose-300 uppercase"
+                    >
+                      Salir
+                    </button>
+                  </div>
+                </>
               ) : (
                 <button
                   type="button"

@@ -3,15 +3,26 @@ import { getSessionUser, isStrictAdminUser } from "@/lib/session";
 import {
   createOrderRecord,
   getBotLogs,
+  getOrderById,
   getOrders,
   getProducts,
   getPromotionsLog,
+  getShippingMethods,
+  getShippingZones,
   updateOrderStatus,
 } from "@/lib/store";
 import {
+  isResendConfigured,
+  isTelegramConfigured,
   notifyAdminViaTelegramBot,
   sendOrderConfirmationEmail,
+  sendShippingStatusUpdateEmail,
 } from "@/lib/notifications";
+import {
+  CheckoutDeliveryMode,
+  calculateShippingQuote,
+} from "@/lib/shipping/calculator";
+import { suggestCarrierTrackingUrl } from "@/lib/shipping/carriers";
 import {
   FulfillmentMethod,
   OrderItem,
@@ -19,16 +30,29 @@ import {
   PaymentMethod,
   PaymentStatus,
   ShippingAddress,
+  ShippingStatus,
+  centsToEur,
+  eurToCents,
 } from "@/lib/types";
 
-function calculateShippingEur(
-  method: FulfillmentMethod,
-  subtotalAfterDiscount: number
-): number {
-  if (method === "pickup") return 0;
-  if (method === "delivery") return subtotalAfterDiscount >= 100 ? 0 : 4.5;
-  // national_shipping
-  return subtotalAfterDiscount >= 120 ? 0 : 6.9;
+function mapShippingStatusToLegacyOrderStatus(
+  shippingStatus: ShippingStatus
+): OrderStatus {
+  switch (shippingStatus) {
+    case "pending_preparation":
+      return "new";
+    case "preparing":
+      return "preparing";
+    case "ready_for_pickup":
+      return "ready";
+    case "shipped":
+      return "shipped";
+    case "delivered":
+    case "picked_up":
+      return "completed";
+    case "cancelled":
+      return "cancelled";
+  }
 }
 
 export async function GET(req: NextRequest) {
@@ -41,7 +65,14 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "No autorizado" }, { status: 403 });
     }
     const botLogs = await getBotLogs();
-    return NextResponse.json({ orders: allOrders, botLogs });
+    return NextResponse.json({
+      orders: allOrders,
+      botLogs,
+      servicesConfigured: {
+        resend: isResendConfigured(),
+        telegram: isTelegramConfigured(),
+      },
+    });
   }
 
   if (!user) {
@@ -72,6 +103,7 @@ export async function POST(req: NextRequest) {
   const {
     items,
     fulfillmentMethod,
+    selectedShippingMethodId,
     paymentMethod,
     customerName,
     customerPhone,
@@ -81,27 +113,36 @@ export async function POST(req: NextRequest) {
   } = body as {
     items: Array<{ productId: string; quantity: number }>;
     fulfillmentMethod: FulfillmentMethod;
+    selectedShippingMethodId?: string | null;
     paymentMethod: PaymentMethod;
     customerName?: string;
     customerPhone?: string;
     shippingAddress?: ShippingAddress;
     promoCode?: string;
     notes?: string;
+    // Note: Any client-sent shipping_eur / total_eur is intentionally ignored!
   };
 
-  if (!items || items.length === 0) {
+  if (!items || !Array.isArray(items) || items.length === 0) {
     return NextResponse.json(
       { error: "Tu carrito está vacío." },
       { status: 400 }
     );
   }
 
-  if (!["delivery", "pickup", "national_shipping"].includes(fulfillmentMethod)) {
+  if (
+    !["pickup", "home_shipping", "delivery", "national_shipping"].includes(
+      fulfillmentMethod
+    )
+  ) {
     return NextResponse.json(
       { error: "Selecciona un método de entrega válido." },
       { status: 400 }
     );
   }
+
+  const deliveryMode: CheckoutDeliveryMode =
+    fulfillmentMethod === "pickup" ? "pickup" : "home_shipping";
 
   if (!["stripe", "paypal", "cash"].includes(paymentMethod)) {
     return NextResponse.json(
@@ -110,30 +151,81 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Regla de negocio estricta solicitada: Efectivo SOLO aplica si es Pickup o Delivery
-  if (paymentMethod === "cash" && fulfillmentMethod === "national_shipping") {
+  // Efectivo solo habilitado para Recogida en tienda (Bilbao)
+  if (paymentMethod === "cash" && deliveryMode !== "pickup") {
     return NextResponse.json(
       {
         error:
-          "El pago en efectivo solo está disponible para Pickup en tienda o Delivery local.",
+          "El pago en efectivo solo está disponible para Recogida en tienda (Bilbao).",
       },
       { status: 400 }
     );
   }
 
-  const catalog = await getProducts(true);
-  const resolvedItems: OrderItem[] = [];
-  let subtotal = 0;
+  const cleanName = (customerName || shippingAddress?.full_name || user.full_name || "").trim();
+  const cleanPhone = (customerPhone || shippingAddress?.phone || "").trim();
 
-  for (const cartEntry of items) {
-    const product = catalog.find((p) => p.id === cartEntry.productId);
-    if (!product) {
+  if (cleanName.length < 2) {
+    return NextResponse.json(
+      { error: "Por favor indica tu nombre y apellidos." },
+      { status: 400 }
+    );
+  }
+
+  const phoneDigits = cleanPhone.replace(/\D/g, "");
+  if (phoneDigits.length < 6) {
+    return NextResponse.json(
+      { error: "Por favor indica un teléfono de contacto válido." },
+      { status: 400 }
+    );
+  }
+
+  if (deliveryMode === "home_shipping") {
+    const addrLine = shippingAddress?.address_line?.trim() || "";
+    const city = shippingAddress?.city?.trim() || "";
+    const postal = shippingAddress?.postal_code?.trim() || "";
+    const province = shippingAddress?.province?.trim() || "";
+    const country = (shippingAddress?.country_code || "ES").trim().toUpperCase();
+
+    if (!addrLine || !city || !postal || (country === "ES" && !province)) {
       return NextResponse.json(
-        { error: "Uno de los productos seleccionados ya no existe." },
+        {
+          error:
+            "Completa todos los datos obligatorios de envío a domicilio (país, provincia, localidad, dirección y código postal).",
+        },
         { status: 400 }
       );
     }
-    if (product.stock < cartEntry.quantity) {
+  }
+
+  const [catalog, zones, methods] = await Promise.all([
+    getProducts(true),
+    getShippingZones(),
+    getShippingMethods(),
+  ]);
+
+  const resolvedItems: OrderItem[] = [];
+  const quoteItems = [];
+  let subtotalCents = 0;
+
+  for (const cartEntry of items) {
+    const qty = Math.floor(Number(cartEntry.quantity));
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return NextResponse.json(
+        { error: "Cantidad de producto inválida." },
+        { status: 400 }
+      );
+    }
+
+    const product = catalog.find((p) => p.id === cartEntry.productId);
+    if (!product || !product.active) {
+      return NextResponse.json(
+        { error: "Uno de los productos seleccionados ya no está disponible." },
+        { status: 400 }
+      );
+    }
+
+    if (product.stock < qty) {
       return NextResponse.json(
         {
           error: `Stock insuficiente para ${product.name} (disponibles: ${product.stock}).`,
@@ -142,23 +234,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const lineTotal = Number((product.price_eur * cartEntry.quantity).toFixed(2));
-    subtotal += lineTotal;
+    const unitCents = eurToCents(product.price_eur);
+    const lineCents = unitCents * qty;
+    subtotalCents += lineCents;
 
+    quoteItems.push({ product, quantity: qty });
     resolvedItems.push({
-      id: `item-${product.id}-${Date.now()}`,
+      id: `item-${product.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       product_id: product.id,
       product_name: product.name,
       product_category: product.category,
-      quantity: cartEntry.quantity,
-      unit_price_eur: product.price_eur,
-      line_total_eur: lineTotal,
+      quantity: qty,
+      unit_price_eur: centsToEur(unitCents),
+      line_total_eur: centsToEur(lineCents),
     });
   }
 
-  subtotal = Number(subtotal.toFixed(2));
-
-  // Descuentos por código promocional
+  // Descuentos por código promocional (calculados estrictamente en servidor en céntimos)
   let discountRate = 0;
   const cleanPromo = promoCode?.trim().toUpperCase() || "";
   if (cleanPromo === "NEWSKATER" || cleanPromo === "SWITCH10") {
@@ -173,45 +265,133 @@ export async function POST(req: NextRequest) {
     if (matched) discountRate = 0.15;
   }
 
-  const discountEur = Number((subtotal * discountRate).toFixed(2));
-  const afterDiscount = Math.max(0, subtotal - discountEur);
-  const shippingEur = calculateShippingEur(fulfillmentMethod, afterDiscount);
-  const totalEur = Number((afterDiscount + shippingEur).toFixed(2));
+  const discountCents = Math.round(subtotalCents * discountRate);
 
+  // Cálculo y validación autoritativa de envío en servidor
+  const quote = calculateShippingQuote({
+    mode: deliveryMode,
+    items: quoteItems,
+    discountCents,
+    zones,
+    methods,
+    selectedMethodId: selectedShippingMethodId,
+    destination:
+      deliveryMode === "home_shipping"
+        ? {
+            countryCode: shippingAddress?.country_code || "ES",
+            postalCode: shippingAddress?.postal_code || "",
+            province: shippingAddress?.province || "",
+          }
+        : undefined,
+  });
+
+  if (!quote.canCheckout || !quote.method) {
+    return NextResponse.json(
+      {
+        error:
+          quote.blockReason ||
+          "El método o destino de envío seleccionado no está disponible.",
+        code: quote.destinationValidation?.reasonCode || "SHIPPING_BLOCKED",
+      },
+      { status: 400 }
+    );
+  }
+
+  // Snapshot inmutable de dirección y tarifa aplicada
+  const addressSnapshot: ShippingAddress =
+    deliveryMode === "pickup"
+      ? {
+          full_name: cleanName,
+          phone: cleanPhone,
+          pickup_store:
+            quote.method.store_address ||
+            "Switch Skate Shop Bilbao — Casco Viejo, 48005 Bilbao, Bizkaia",
+        }
+      : {
+          full_name: cleanName,
+          phone: cleanPhone,
+          country_code: quote.destinationValidation?.countryCode || "ES",
+          country_name: quote.destinationValidation?.countryName || "España",
+          province:
+            quote.destinationValidation?.expectedProvince ||
+            shippingAddress?.province?.trim() ||
+            "",
+          city: shippingAddress?.city?.trim() || "",
+          postal_code:
+            quote.destinationValidation?.normalizedPostalCode ||
+            shippingAddress?.postal_code?.trim() ||
+            "",
+          address_line: shippingAddress?.address_line?.trim() || "",
+          floor_door: shippingAddress?.floor_door?.trim() || "",
+          instructions:
+            shippingAddress?.instructions?.trim() || notes?.trim() || "",
+        };
+
+  // Estado de pago independiente del estado de envío
   const paymentStatus: PaymentStatus =
     paymentMethod === "cash" ? "cash_on_delivery" : "paid";
+  const initialShippingStatus: ShippingStatus = "pending_preparation";
 
-  const createdOrder = await createOrderRecord({
+  let createdOrder = await createOrderRecord({
     user_id: user.id,
-    customer_email: user.email, // Siempre al correo de la cuenta con la que inició sesión
-    customer_name: customerName?.trim() || user.full_name || user.email.split("@")[0],
-    customer_phone: customerPhone?.trim() || "",
-    fulfillment_method: fulfillmentMethod,
-    shipping_address: shippingAddress || {},
+    customer_email: user.email,
+    customer_name: cleanName,
+    customer_phone: cleanPhone,
+    fulfillment_method: deliveryMode,
+    shipping_address: addressSnapshot,
     payment_method: paymentMethod,
     payment_status: paymentStatus,
     order_status: "new",
-    subtotal_eur: subtotal,
-    shipping_eur: shippingEur,
-    discount_eur: discountEur,
-    total_eur: totalEur,
+    shipping_status: initialShippingStatus,
+    shipping_zone_code: quote.zone?.code || "bilbao_store",
+    shipping_zone_name: quote.zone?.name || "Tienda Bilbao",
+    shipping_method_id: quote.method.id,
+    shipping_method_name: quote.method.name,
+    shipping_provider_code: quote.method.provider_code,
+    shipping_estimated_days: quote.method.estimated_days_label,
+    subtotal_cents: quote.subtotalCents,
+    discount_cents: quote.discountCents,
+    shipping_base_cents: quote.baseShippingCents,
+    shipping_bulky_surcharge_cents: quote.bulkySurchargeCents,
+    shipping_cost_cents: quote.shippingCostCents,
+    total_cents: quote.totalCents,
+    subtotal_eur: quote.subtotalEur,
+    shipping_eur: quote.shippingEur,
+    discount_eur: quote.discountEur,
+    total_eur: quote.totalEur,
+    carrier_name: "",
+    tracking_number: "",
+    tracking_url: "",
     promo_code: discountRate > 0 ? cleanPromo : null,
-    notes: notes?.trim() || "",
-    email_sent: true,
-    bot_notified: true,
+    notes:
+      notes?.trim() || shippingAddress?.instructions?.trim() || "",
+    email_sent: false,
+    bot_notified: false,
     items: resolvedItems,
   });
 
-  // Ejecutar envío de correo Resend + notificación Bot de Telegram en paralelo
+  // Notificaciones: SOLO se marcan como enviadas si el servicio real está configurado y responde OK
   const [emailResult, botResult] = await Promise.all([
     sendOrderConfirmationEmail(createdOrder),
     notifyAdminViaTelegramBot(createdOrder),
   ]);
 
+  if (emailResult.sent || botResult.notified) {
+    const updatedFlags = await updateOrderStatus(createdOrder.id, {
+      email_sent: emailResult.sent,
+      bot_notified: botResult.notified,
+    });
+    if (updatedFlags) {
+      createdOrder = updatedFlags;
+    }
+  }
+
   return NextResponse.json({
     order: {
       ...createdOrder,
+      email_sent: emailResult.sent,
       email_mode: emailResult.mode,
+      bot_notified: botResult.notified,
       bot_mode: botResult.mode,
     },
     emailPreviewHtml: emailResult.html,
@@ -226,20 +406,122 @@ export async function PATCH(req: NextRequest) {
   }
 
   const body = await req.json();
-  const { orderId, order_status, payment_status } = body as {
+  const {
+    orderId,
+    order_status,
+    payment_status,
+    shipping_status,
+    carrier_name,
+    tracking_number,
+    tracking_url,
+    notifyCustomer = true,
+  } = body as {
     orderId: string;
     order_status?: OrderStatus;
     payment_status?: PaymentStatus;
+    shipping_status?: ShippingStatus;
+    carrier_name?: string;
+    tracking_number?: string;
+    tracking_url?: string;
+    notifyCustomer?: boolean;
   };
 
   if (!orderId) {
     return NextResponse.json({ error: "orderId requerido" }, { status: 400 });
   }
 
-  const updated = await updateOrderStatus(orderId, {
-    ...(order_status ? { order_status } : {}),
-    ...(payment_status ? { payment_status } : {}),
-  });
+  const validShippingStatuses: ShippingStatus[] = [
+    "pending_preparation",
+    "preparing",
+    "shipped",
+    "delivered",
+    "ready_for_pickup",
+    "picked_up",
+    "cancelled",
+  ];
 
-  return NextResponse.json({ order: updated });
+  if (shipping_status && !validShippingStatuses.includes(shipping_status)) {
+    return NextResponse.json(
+      { error: "Estado de envío no válido." },
+      { status: 400 }
+    );
+  }
+
+  const existing = await getOrderById(orderId);
+  if (!existing) {
+    return NextResponse.json(
+      { error: "Pedido no encontrado." },
+      { status: 404 }
+    );
+  }
+
+  const nextCarrier =
+    carrier_name !== undefined ? carrier_name.trim() : existing.carrier_name || "";
+  const nextTrackingNum =
+    tracking_number !== undefined
+      ? tracking_number.trim()
+      : existing.tracking_number || "";
+  let nextTrackingUrl =
+    tracking_url !== undefined ? tracking_url.trim() : existing.tracking_url || "";
+
+  if (!nextTrackingUrl && nextCarrier && nextTrackingNum) {
+    nextTrackingUrl = suggestCarrierTrackingUrl(nextCarrier, nextTrackingNum);
+  }
+
+  const nowIso = new Date().toISOString();
+  const updates: Parameters<typeof updateOrderStatus>[1] = {
+    ...(payment_status ? { payment_status } : {}),
+    ...(order_status ? { order_status } : {}),
+    ...(shipping_status
+      ? {
+          shipping_status,
+          order_status:
+            order_status ?? mapShippingStatusToLegacyOrderStatus(shipping_status),
+        }
+      : {}),
+    ...(carrier_name !== undefined ? { carrier_name: nextCarrier } : {}),
+    ...(tracking_number !== undefined ? { tracking_number: nextTrackingNum } : {}),
+    ...(tracking_url !== undefined || (!existing.tracking_url && nextTrackingUrl)
+      ? { tracking_url: nextTrackingUrl }
+      : {}),
+  };
+
+  if (shipping_status === "shipped" && !existing.shipped_at) {
+    updates.shipped_at = nowIso;
+  }
+  if (
+    (shipping_status === "delivered" || shipping_status === "picked_up") &&
+    !existing.delivered_at
+  ) {
+    updates.delivered_at = nowIso;
+  }
+
+  const updated = await updateOrderStatus(orderId, updates);
+  if (!updated) {
+    return NextResponse.json(
+      { error: "No se pudo actualizar el pedido." },
+      { status: 500 }
+    );
+  }
+
+  let notificationResult: {
+    sent: boolean;
+    mode: "resend" | "not_configured" | "failed" | "skipped";
+  } = { sent: false, mode: "skipped" };
+
+  const shippingChanged =
+    (shipping_status && shipping_status !== existing.shipping_status) ||
+    (tracking_number !== undefined &&
+      nextTrackingNum &&
+      nextTrackingNum !== existing.tracking_number);
+
+  if (notifyCustomer && shippingChanged) {
+    const emailRes = await sendShippingStatusUpdateEmail(updated);
+    notificationResult = { sent: emailRes.sent, mode: emailRes.mode };
+  }
+
+  return NextResponse.json({
+    order: updated,
+    notification: notificationResult,
+  });
 }
