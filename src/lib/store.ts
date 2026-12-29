@@ -8,6 +8,7 @@ import {
   PromotionCampaign,
   BotNotificationLog,
   ContactMessage,
+  LookbookItem,
   AuthUser,
   getProductGallery,
 } from "./types";
@@ -17,6 +18,7 @@ import {
   INITIAL_ORDERS,
   INITIAL_PROMOTIONS,
   INITIAL_BOT_LOGS,
+  INITIAL_LOOKBOOK,
 } from "./seed-data";
 import {
   createSupabaseAdminClient,
@@ -34,6 +36,7 @@ interface LocalDatabase {
   promotions: PromotionCampaign[];
   botLogs: BotNotificationLog[];
   contacts: ContactMessage[];
+  lookbook?: LookbookItem[];
   demoUsers: Array<AuthUser & { passwordHash?: string }>;
 }
 
@@ -57,6 +60,7 @@ function ensureLocalDb(): LocalDatabase {
         promotions: INITIAL_PROMOTIONS,
         botLogs: INITIAL_BOT_LOGS,
         contacts: [],
+        lookbook: INITIAL_LOOKBOOK,
         demoUsers: [
           {
             id: "admin-demo-1",
@@ -680,6 +684,101 @@ export async function saveContactMessage(
   db.contacts.unshift(created);
   saveLocalDb(db);
   return created;
+}
+
+// ==========================================
+// LOOKBOOK EDITORIAL
+// ==========================================
+export async function getLookbookItems(): Promise<LookbookItem[]> {
+  const supabase = await getDbSupabase();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("lookbook_items")
+      .select("*")
+      .order("sort_order", { ascending: true });
+
+    if (!error && data && data.length > 0) {
+      return data as LookbookItem[];
+    }
+  }
+
+  const db = ensureLocalDb();
+  return db.lookbook && db.lookbook.length > 0 ? db.lookbook : INITIAL_LOOKBOOK;
+}
+
+export async function upsertLookbookItem(
+  input: Partial<LookbookItem> & {
+    badge: string;
+    title: string;
+    image_url: string;
+  }
+): Promise<LookbookItem> {
+  const supabase = await getDbSupabase();
+  const payload = {
+    ...(input.id ? { id: input.id } : {}),
+    badge: input.badge.trim(),
+    title: input.title.trim(),
+    gear: input.gear?.trim() ?? "",
+    image_url: input.image_url,
+    href: input.href || "/productos",
+    sort_order: Number(input.sort_order ?? 1),
+    updated_at: new Date().toISOString(),
+  };
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("lookbook_items")
+      .upsert(payload)
+      .select("*")
+      .single();
+
+    if (!error && data) {
+      return data as LookbookItem;
+    }
+    console.error("Supabase upsertLookbookItem error:", error);
+  }
+
+  const db = ensureLocalDb();
+  const list = db.lookbook && db.lookbook.length > 0 ? [...db.lookbook] : [...INITIAL_LOOKBOOK];
+  const idx = input.id ? list.findIndex((i) => i.id === input.id) : -1;
+
+  if (idx >= 0) {
+    list[idx] = { ...list[idx], ...payload } as LookbookItem;
+    db.lookbook = list;
+    saveLocalDb(db);
+    return list[idx];
+  }
+
+  const created: LookbookItem = {
+    id: `lb-${Date.now()}`,
+    badge: payload.badge,
+    title: payload.title,
+    gear: payload.gear,
+    image_url: payload.image_url,
+    href: payload.href,
+    sort_order: payload.sort_order,
+  };
+  list.push(created);
+  db.lookbook = list;
+  saveLocalDb(db);
+  return created;
+}
+
+export async function deleteLookbookItem(id: string): Promise<boolean> {
+  const supabase = await getDbSupabase();
+  if (supabase) {
+    const { error } = await supabase
+      .from("lookbook_items")
+      .delete()
+      .eq("id", id);
+    if (!error) return true;
+  }
+
+  const db = ensureLocalDb();
+  const list = db.lookbook && db.lookbook.length > 0 ? db.lookbook : INITIAL_LOOKBOOK;
+  db.lookbook = list.filter((item) => item.id !== id);
+  saveLocalDb(db);
+  return true;
 }
 
 // ==========================================

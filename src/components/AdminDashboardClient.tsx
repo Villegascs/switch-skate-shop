@@ -12,6 +12,7 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  Image as ImageIcon,
   LogOut,
   Mail,
   Megaphone,
@@ -30,6 +31,7 @@ import {
   CATEGORY_LABELS,
   Customer,
   FULFILLMENT_LABELS,
+  LookbookItem,
   ORDER_STATUS_LABELS,
   Order,
   OrderStatus,
@@ -44,7 +46,7 @@ import { SkateProductVisual } from "./SkateProductVisual";
 import { useShop } from "@/context/ShopContext";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
-type AdminTab = "orders" | "inventory" | "customers";
+type AdminTab = "orders" | "inventory" | "lookbook" | "customers";
 
 const VARIANT_OPTIONS = [
   { value: "kind-chaos", label: "Tabla Dual: Kind Chaos (Azul/Menta)" },
@@ -67,12 +69,14 @@ export function AdminDashboardClient({
   initialCustomers,
   initialPromotions,
   initialBotLogs,
+  initialLookbook,
 }: {
   initialProducts: Product[];
   initialOrders: Order[];
   initialCustomers: Customer[];
   initialPromotions: PromotionCampaign[];
   initialBotLogs: BotNotificationLog[];
+  initialLookbook: LookbookItem[];
 }) {
   const router = useRouter();
   const { logout } = useShop();
@@ -83,6 +87,8 @@ export function AdminDashboardClient({
   const [promotions, setPromotions] =
     useState<PromotionCampaign[]>(initialPromotions);
   const [botLogs, setBotLogs] = useState<BotNotificationLog[]>(initialBotLogs);
+  const [lookbook, setLookbook] = useState<LookbookItem[]>(initialLookbook);
+  const [uploadingLookId, setUploadingLookId] = useState<string | null>(null);
 
   // Product Modal State
   const [editingProduct, setEditingProduct] = useState<Partial<Product> | null>(
@@ -127,10 +133,11 @@ export function AdminDashboardClient({
     async (announceNewOrder = false) => {
       setIsAutoSyncing(true);
       try {
-        const [prodRes, ordRes, promoRes] = await Promise.all([
+        const [prodRes, ordRes, promoRes, lbRes] = await Promise.all([
           fetch("/api/products?all=1", { cache: "no-store" }),
           fetch("/api/orders?scope=admin", { cache: "no-store" }),
           fetch("/api/admin/promotions", { cache: "no-store" }),
+          fetch("/api/lookbook", { cache: "no-store" }),
         ]);
         if (prodRes.ok) {
           const d = await prodRes.json();
@@ -155,6 +162,10 @@ export function AdminDashboardClient({
           const d = await promoRes.json();
           setCustomers(d.customers);
           setPromotions(d.promotions);
+        }
+        if (lbRes.ok) {
+          const d = await lbRes.json();
+          if (d.lookbook) setLookbook(d.lookbook);
         }
       } catch {
         // ignore transient network blip
@@ -206,6 +217,11 @@ export function AdminDashboardClient({
           .on(
             "postgres_changes",
             { event: "*", schema: "public", table: "bot_logs" },
+            () => scheduleDebouncedSync(false)
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "lookbook_items" },
             () => scheduleDebouncedSync(false)
           )
           .subscribe()
@@ -537,6 +553,11 @@ export function AdminDashboardClient({
             id: "inventory" as AdminTab,
             label: `Productos e Inventario (${products.length})`,
             icon: Boxes,
+          },
+          {
+            id: "lookbook" as AdminTab,
+            label: `Lookbook (${lookbook.length})`,
+            icon: ImageIcon,
           },
           {
             id: "customers" as AdminTab,
@@ -1165,6 +1186,295 @@ export function AdminDashboardClient({
                 <span>Abrir vista previa de la promoción enviada</span>
               </button>
             ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* ================================================================ */}
+      {/* TAB 4: LOOKBOOK VISUAL EDITOR                                    */}
+      {/* ================================================================ */}
+      {tab === "lookbook" ? (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="font-display font-black text-lg uppercase text-[#181F26]">
+                Editor de Imágenes del Lookbook
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Sube nuevas fotos desde tu PC o edita los textos; cada cambio se
+                guarda y refleja automáticamente en la portada de la tienda.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={async () => {
+                const nextOrder = lookbook.length + 1;
+                const defaultImg =
+                  lookbook[0]?.image_url ||
+                  "https://qlgfkqpysyvfwdymmjjo.supabase.co/storage/v1/object/public/product-images/site/lookbook-street.jpg";
+                const res = await fetch("/api/lookbook", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    badge: `LOOK ${nextOrder}`,
+                    title: "Nueva Sesión Street",
+                    gear: "Setup Oficial Switch Skate",
+                    image_url: defaultImg,
+                    href: "/productos",
+                    sort_order: nextOrder,
+                  }),
+                });
+                if (res.ok) {
+                  const d = (await res.json()) as { item: LookbookItem };
+                  setLookbook((prev) => [...prev, d.item]);
+                  notify("Nueva tarjeta añadida al Lookbook");
+                }
+              }}
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs uppercase tracking-wider shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              Añadir Tarjeta
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {lookbook.map((item, index) => {
+              const isUploadingThis = uploadingLookId === item.id;
+              return (
+                <div
+                  key={item.id}
+                  className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm flex flex-col"
+                >
+                  {/* Visual Preview + Instant File Upload Overlay */}
+                  <div className="relative h-64 bg-slate-900 overflow-hidden group">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={item.image_url}
+                      alt={item.title}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/20 to-transparent" />
+
+                    <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-sm text-white font-display font-bold text-[10px] uppercase">
+                      Tarjeta #{index + 1}
+                    </span>
+
+                    {lookbook.length > 1 ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await fetch(
+                            `/api/lookbook?id=${encodeURIComponent(item.id)}`,
+                            { method: "DELETE" }
+                          );
+                          if (res.ok) {
+                            setLookbook((prev) =>
+                              prev.filter((l) => l.id !== item.id)
+                            );
+                            notify("Tarjeta eliminada del Lookbook");
+                          }
+                        }}
+                        title="Eliminar tarjeta"
+                        className="absolute top-3 right-3 w-8 h-8 rounded-full bg-rose-600/90 hover:bg-rose-600 text-white flex items-center justify-center shadow"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    ) : null}
+
+                    {/* Direct Photo Upload Button */}
+                    <div className="absolute inset-x-3 bottom-3">
+                      <label className="w-full cursor-pointer py-2.5 px-3 rounded-2xl bg-white/95 hover:bg-brand-mint text-[#0F172A] font-display font-extrabold text-[11px] uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition-colors">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>
+                          {isUploadingThis ? "Subiendo..." : "Cambiar imagen"}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/avif"
+                          disabled={isUploadingThis}
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            setUploadingLookId(item.id);
+                            try {
+                              const fd = new FormData();
+                              fd.append("file", file);
+                              const upRes = await fetch("/api/upload", {
+                                method: "POST",
+                                body: fd,
+                              });
+                              const upData = (await upRes.json()) as {
+                                url?: string;
+                                error?: string;
+                              };
+                              if (upRes.ok && upData.url) {
+                                const saveRes = await fetch("/api/lookbook", {
+                                  method: "PUT",
+                                  headers: {
+                                    "Content-Type": "application/json",
+                                  },
+                                  body: JSON.stringify({
+                                    ...item,
+                                    image_url: upData.url,
+                                  }),
+                                });
+                                if (saveRes.ok) {
+                                  const saved = (await saveRes.json()) as {
+                                    item: LookbookItem;
+                                  };
+                                  setLookbook((prev) =>
+                                    prev.map((l) =>
+                                      l.id === item.id ? saved.item : l
+                                    )
+                                  );
+                                  notify("Imagen del Lookbook actualizada en vivo");
+                                }
+                              } else {
+                                notify(
+                                  upData.error || "No se pudo subir la imagen"
+                                );
+                              }
+                            } finally {
+                              setUploadingLookId(null);
+                              e.target.value = "";
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Auto-Saving Fields */}
+                  <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
+                    <div className="space-y-2.5">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                          Texto del botón inferior
+                        </label>
+                        <input
+                          type="text"
+                          value={item.badge}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setLookbook((prev) =>
+                              prev.map((l) =>
+                                l.id === item.id ? { ...l, badge: val } : l
+                              )
+                            );
+                          }}
+                          onBlur={async () => {
+                            if (!item.badge.trim()) return;
+                            await fetch("/api/lookbook", {
+                              method: "PUT",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify(item),
+                            });
+                            notify("Lookbook guardado automáticamente");
+                          }}
+                          className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-display font-bold uppercase text-slate-900 focus:outline-none focus:border-brand-blue"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                          Título (al pulsar i)
+                        </label>
+                        <input
+                          type="text"
+                          value={item.title}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setLookbook((prev) =>
+                              prev.map((l) =>
+                                l.id === item.id ? { ...l, title: val } : l
+                              )
+                            );
+                          }}
+                          onBlur={async () => {
+                            if (!item.title.trim()) return;
+                            await fetch("/api/lookbook", {
+                              method: "PUT",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify(item),
+                            });
+                            notify("Lookbook guardado automáticamente");
+                          }}
+                          className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-brand-blue"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                          Setup del rider (detalle i)
+                        </label>
+                        <input
+                          type="text"
+                          value={item.gear}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setLookbook((prev) =>
+                              prev.map((l) =>
+                                l.id === item.id ? { ...l, gear: val } : l
+                              )
+                            );
+                          }}
+                          onBlur={async () => {
+                            await fetch("/api/lookbook", {
+                              method: "PUT",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify(item),
+                            });
+                            notify("Lookbook guardado automáticamente");
+                          }}
+                          className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:border-brand-blue"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                          Enlace destino al hacer clic
+                        </label>
+                        <select
+                          value={item.href}
+                          onChange={async (e) => {
+                            const nextHref = e.target.value;
+                            const updatedItem = { ...item, href: nextHref };
+                            setLookbook((prev) =>
+                              prev.map((l) =>
+                                l.id === item.id ? updatedItem : l
+                              )
+                            );
+                            await fetch("/api/lookbook", {
+                              method: "PUT",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify(updatedItem),
+                            });
+                            notify("Enlace del Lookbook actualizado");
+                          }}
+                          className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:border-brand-blue"
+                        >
+                          <option value="/productos">Todo el catálogo</option>
+                          <option value="/productos?categoria=skateboards">
+                            Skateboards
+                          </option>
+                          <option value="/productos?categoria=gorros">
+                            Gorros Skater
+                          </option>
+                          <option value="/productos?categoria=completos">
+                            Completos
+                          </option>
+                          <option value="/productos?categoria=accesorios">
+                            Accesorios / Hardware
+                          </option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       ) : null}

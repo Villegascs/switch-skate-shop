@@ -134,6 +134,16 @@ export interface ContactMessage {
   created_at: string;
 }
 
+export interface LookbookItem {
+  id: string;
+  badge: string;
+  title: string;
+  gear: string;
+  image_url: string;
+  href: string;
+  sort_order: number;
+}
+
 export function isUploadedProductImage(url?: string | null): url is string {
   if (!url) return false;
   return (

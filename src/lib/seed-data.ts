@@ -1,4 +1,11 @@
-import { Product, Customer, Order, PromotionCampaign, BotNotificationLog } from "./types";
+import {
+  Product,
+  Customer,
+  Order,
+  PromotionCampaign,
+  BotNotificationLog,
+  LookbookItem,
+} from "./types";
 
 export const INITIAL_PRODUCTS: Product[] = [
   {
@@ -405,5 +412,47 @@ export const INITIAL_BOT_LOGS: BotNotificationLog[] = [
     channel: "demo_bot",
     delivered: true,
     created_at: "2026-12-28T09:45:02.000Z",
+  },
+];
+
+const SITE_CDN =
+  "https://qlgfkqpysyvfwdymmjjo.supabase.co/storage/v1/object/public/product-images/site";
+
+export const INITIAL_LOOKBOOK: LookbookItem[] = [
+  {
+    id: "lb-street",
+    badge: "STREET",
+    title: "Asfalto & Escaleras",
+    gear: 'Tabla Kind Chaos 8.25" + Ruedas 53mm 99A',
+    image_url: `${SITE_CDN}/lookbook-street.jpg`,
+    href: "/productos?categoria=skateboards",
+    sort_order: 1,
+  },
+  {
+    id: "lb-gorros",
+    badge: "GORROS SKATER",
+    title: "Fisherman & Dock Beanies",
+    gear: "Gorro Fisherman Rib Corto + Hoodie Oversize",
+    image_url: `${SITE_CDN}/lookbook-beanies.jpg`,
+    href: "/productos?categoria=gorros",
+    sort_order: 2,
+  },
+  {
+    id: "lb-bowl",
+    badge: "PARK & BOWL",
+    title: "Transiciones Rápidas",
+    gear: 'Tabla This Is Base 8.38" + Ejes Hollow 144',
+    image_url: `${SITE_CDN}/lookbook-bowl.jpg`,
+    href: "/productos?categoria=skateboards",
+    sort_order: 3,
+  },
+  {
+    id: "lb-cruiser",
+    badge: "CRUISER & CREW",
+    title: "Golden Hour Sessions",
+    gear: 'City Surf Cruiser 8.5" + Deep Blue Beanie',
+    image_url: `${SITE_CDN}/lookbook-cruiser.jpg`,
+    href: "/productos?categoria=completos",
+    sort_order: 4,
   },
 ];

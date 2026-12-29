@@ -2,6 +2,7 @@ import React from "react";
 import {
   getBotLogs,
   getCustomers,
+  getLookbookItems,
   getOrders,
   getProducts,
   getPromotionsLog,
@@ -23,13 +24,15 @@ export default async function AdminPage() {
     );
   }
 
-  const [products, orders, customers, promotions, botLogs] = await Promise.all([
-    getProducts(true),
-    getOrders(),
-    getCustomers(),
-    getPromotionsLog(),
-    getBotLogs(),
-  ]);
+  const [products, orders, customers, promotions, botLogs, lookbook] =
+    await Promise.all([
+      getProducts(true),
+      getOrders(),
+      getCustomers(),
+      getPromotionsLog(),
+      getBotLogs(),
+      getLookbookItems(),
+    ]);
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
@@ -39,6 +42,7 @@ export default async function AdminPage() {
         initialCustomers={customers}
         initialPromotions={promotions}
         initialBotLogs={botLogs}
+        initialLookbook={lookbook}
       />
     </div>
   );

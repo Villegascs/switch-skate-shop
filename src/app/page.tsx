@@ -1,10 +1,13 @@
 import React from "react";
-import { getProducts } from "@/lib/store";
+import { getLookbookItems, getProducts } from "@/lib/store";
 import { HomeClient } from "@/components/HomeClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const products = await getProducts(false);
-  return <HomeClient products={products} />;
+  const [products, lookbookItems] = await Promise.all([
+    getProducts(false),
+    getLookbookItems(),
+  ]);
+  return <HomeClient products={products} lookbookItems={lookbookItems} />;
 }

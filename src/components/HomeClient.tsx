@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, Info, Sparkles, X } from "lucide-react";
-import { Product, ProductCategory } from "@/lib/types";
+import { LookbookItem, Product, ProductCategory } from "@/lib/types";
 import { ProductCard } from "./ProductCard";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
@@ -18,43 +18,15 @@ import {
 const CDN_BASE =
   "https://qlgfkqpysyvfwdymmjjo.supabase.co/storage/v1/object/public/product-images/site";
 
-const LOOKBOOK_ITEMS = [
-  {
-    id: "lb-street",
-    badge: "STREET",
-    title: "Asfalto & Escaleras",
-    gear: "Tabla Kind Chaos 8.25\" + Ruedas 53mm 99A",
-    image: `${CDN_BASE}/lookbook-street.jpg`,
-    href: "/productos?categoria=skateboards",
-  },
-  {
-    id: "lb-gorros",
-    badge: "GORROS SKATER",
-    title: "Fisherman & Dock Beanies",
-    gear: "Gorro Fisherman Rib Corto + Hoodie Oversize",
-    image: `${CDN_BASE}/lookbook-beanies.jpg`,
-    href: "/productos?categoria=gorros",
-  },
-  {
-    id: "lb-bowl",
-    badge: "PARK & BOWL",
-    title: "Transiciones Rápidas",
-    gear: "Tabla This Is Base 8.38\" + Ejes Hollow 144",
-    image: `${CDN_BASE}/lookbook-bowl.jpg`,
-    href: "/productos?categoria=skateboards",
-  },
-  {
-    id: "lb-cruiser",
-    badge: "CRUISER & CREW",
-    title: "Golden Hour Sessions",
-    gear: "City Surf Cruiser 8.5\" + Deep Blue Beanie",
-    image: `${CDN_BASE}/lookbook-cruiser.jpg`,
-    href: "/productos?categoria=completos",
-  },
-];
-
-export function HomeClient({ products }: { products: Product[] }) {
+export function HomeClient({
+  products,
+  lookbookItems,
+}: {
+  products: Product[];
+  lookbookItems: LookbookItem[];
+}) {
   const [liveProducts, setLiveProducts] = useState<Product[]>(products);
+  const [liveLookbook, setLiveLookbook] = useState<LookbookItem[]>(lookbookItems);
   const [activeFilter, setActiveFilter] = useState<"all" | ProductCategory>("all");
   const [pageIdx, setPageIdx] = useState(0);
   const [activeLookInfo, setActiveLookInfo] = useState<string | null>(null);
@@ -71,15 +43,31 @@ export function HomeClient({ products }: { products: Product[] }) {
     }
   }, []);
 
+  const refreshLiveLookbook = useCallback(async () => {
+    try {
+      const res = await fetch("/api/lookbook", { cache: "no-store" });
+      if (res.ok) {
+        const d = (await res.json()) as { lookbook?: LookbookItem[] };
+        if (d.lookbook) setLiveLookbook(d.lookbook);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
   useEffect(() => {
     setLiveProducts(products);
   }, [products]);
 
   useEffect(() => {
+    setLiveLookbook(lookbookItems);
+  }, [lookbookItems]);
+
+  useEffect(() => {
     const supabase = createSupabaseBrowserClient();
     const channel = supabase
       ? supabase
-          .channel("storefront-home-products")
+          .channel("storefront-home-live")
           .on(
             "postgres_changes",
             { event: "*", schema: "public", table: "products" },
@@ -87,11 +75,21 @@ export function HomeClient({ products }: { products: Product[] }) {
               void refreshLiveProducts();
             }
           )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "lookbook_items" },
+            () => {
+              void refreshLiveLookbook();
+            }
+          )
           .subscribe()
       : null;
 
     const onVisible = () => {
-      if (document.visibilityState === "visible") void refreshLiveProducts();
+      if (document.visibilityState === "visible") {
+        void refreshLiveProducts();
+        void refreshLiveLookbook();
+      }
     };
     document.addEventListener("visibilitychange", onVisible);
 
@@ -99,7 +97,7 @@ export function HomeClient({ products }: { products: Product[] }) {
       if (channel && supabase) void supabase.removeChannel(channel);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [refreshLiveProducts]);
+  }, [refreshLiveProducts, refreshLiveLookbook]);
 
   const filteredProducts = useMemo(() => {
     if (activeFilter === "all") return liveProducts;
@@ -359,7 +357,7 @@ export function HomeClient({ products }: { products: Product[] }) {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          {LOOKBOOK_ITEMS.map((item) => {
+          {liveLookbook.map((item) => {
             const isInfoOpen = activeLookInfo === item.id;
             return (
               <div
@@ -368,7 +366,7 @@ export function HomeClient({ products }: { products: Product[] }) {
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={item.image}
+                  src={item.image_url}
                   alt={item.title}
                   className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                 />
