@@ -21,7 +21,6 @@ import {
   Tag,
   Trash2,
   Truck,
-  UserCheck,
   Wallet,
   X,
 } from "lucide-react";
@@ -55,7 +54,7 @@ import {
 import { SkateProductVisual } from "./SkateProductVisual";
 import { AuthFormCard } from "./AuthFormCard";
 
-type CheckoutStep = "review" | "auth" | "fulfillment_payment" | "success";
+type CheckoutStep = "cart" | "shipping" | "payment" | "success";
 
 export function FullScreenCheckout() {
   const {
@@ -69,7 +68,7 @@ export function FullScreenCheckout() {
     logout,
   } = useShop();
 
-  const [step, setStep] = useState<CheckoutStep>("review");
+  const [step, setStep] = useState<CheckoutStep>("cart");
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState<string>("");
 
@@ -144,7 +143,7 @@ export function FullScreenCheckout() {
       const t = setTimeout(() => {
         if (completedOrder) {
           setCompletedOrder(null);
-          setStep("review");
+          setStep("cart");
         }
       }, 250);
       return () => clearTimeout(t);
@@ -251,43 +250,75 @@ export function FullScreenCheckout() {
     setErrorMsg("");
   }
 
-  function handleProceedToPayClick() {
-    setErrorMsg("");
-    if (cart.length === 0) return;
-    if (!user) {
-      setStep("auth");
-    } else {
-      setStep("fulfillment_payment");
+  function validateShippingFields(): string | null {
+    if (!customerName.trim() || customerName.trim().length < 2) {
+      return "Por favor introduce tu nombre y apellidos.";
     }
+    if (!/^\d{6,15}$/.test(customerPhone)) {
+      return "Por favor introduce un número de teléfono válido (solo dígitos numéricos, entre 6 y 15 números).";
+    }
+    if (deliveryMode === "home_shipping") {
+      if (
+        !addressLine.trim() ||
+        !city.trim() ||
+        !postalCode.trim() ||
+        (countryCode === "ES" && !province.trim())
+      ) {
+        return "Completa todos los campos obligatorios de dirección (país, provincia, localidad, dirección y código postal).";
+      }
+    }
+    if (!shippingQuote.canCheckout || !shippingQuote.method) {
+      return (
+        shippingQuote.blockReason ||
+        "El destino o método de envío seleccionado no está habilitado."
+      );
+    }
+    return null;
   }
 
   function goToCheckoutStep(targetStep: Exclude<CheckoutStep, "success">) {
     if (step === "success") return;
     setErrorMsg("");
-    if (targetStep === "review") {
-      setStep("review");
+
+    if (targetStep === "cart" || cart.length === 0) {
+      setStep("cart");
       return;
     }
-    if (cart.length === 0) {
-      setStep("review");
+
+    if (targetStep === "shipping") {
+      setStep("shipping");
       return;
     }
-    if (targetStep === "auth") {
-      setStep("auth");
+
+    if (targetStep === "payment") {
+      const shippingErr = validateShippingFields();
+      if (shippingErr) {
+        setStep("shipping");
+        setErrorMsg(shippingErr);
+        return;
+      }
+      setStep("payment");
+    }
+  }
+
+  function handleContinueToPayment(e: React.FormEvent) {
+    e.preventDefault();
+    const shippingErr = validateShippingFields();
+    if (shippingErr) {
+      setErrorMsg(shippingErr);
       return;
     }
-    if (targetStep === "fulfillment_payment") {
-      setStep(user ? "fulfillment_payment" : "auth");
-    }
+    setErrorMsg("");
+    setStep("payment");
   }
 
   function handleStepBack() {
     setErrorMsg("");
-    if (step === "fulfillment_payment") {
-      setStep("auth");
-    } else if (step === "auth") {
-      setStep("review");
-    } else if (step === "review") {
+    if (step === "payment") {
+      setStep("shipping");
+    } else if (step === "shipping") {
+      setStep("cart");
+    } else if (step === "cart") {
       closeFullScreenOrder();
     }
   }
@@ -297,10 +328,10 @@ export function FullScreenCheckout() {
     if (!isCheckoutOpen || step === "success") return;
     window.history.pushState({ switchCheckoutStep: step }, "");
     const onPopState = () => {
-      if (step === "fulfillment_payment") {
-        setStep("auth");
-      } else if (step === "auth") {
-        setStep("review");
+      if (step === "payment") {
+        setStep("shipping");
+      } else if (step === "shipping") {
+        setStep("cart");
       } else {
         closeFullScreenOrder();
       }
@@ -314,39 +345,15 @@ export function FullScreenCheckout() {
     setErrorMsg("");
 
     if (!user) {
-      setStep("auth");
+      setErrorMsg("Por favor inicia sesión para procesar el pago.");
       return;
     }
 
-    if (!customerName.trim() || customerName.trim().length < 2) {
-      setErrorMsg("Por favor introduce tu nombre y apellidos.");
-      return;
-    }
-
-    if (!/^\d{6,15}$/.test(customerPhone)) {
+    const shippingErr = validateShippingFields();
+    if (shippingErr || !shippingQuote.method) {
+      setStep("shipping");
       setErrorMsg(
-        "Por favor introduce un número de teléfono válido (solo dígitos numéricos, entre 6 y 15 números)."
-      );
-      return;
-    }
-
-    if (deliveryMode === "home_shipping") {
-      if (
-        !addressLine.trim() ||
-        !city.trim() ||
-        !postalCode.trim() ||
-        (countryCode === "ES" && !province.trim())
-      ) {
-        setErrorMsg(
-          "Completa todos los campos obligatorios de dirección (país, provincia, localidad, dirección y código postal)."
-        );
-        return;
-      }
-    }
-
-    if (!shippingQuote.canCheckout || !shippingQuote.method) {
-      setErrorMsg(
-        shippingQuote.blockReason ||
+        shippingErr ||
           "El destino o método de envío seleccionado no está habilitado."
       );
       return;
@@ -531,19 +538,19 @@ export function FullScreenCheckout() {
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>
-                    {step === "fulfillment_payment"
-                      ? "Paso anterior"
-                      : step === "auth"
-                      ? "Volver al carrito"
+                    {step === "payment"
+                      ? "Volver a Envío"
+                      : step === "shipping"
+                      ? "Volver al Carrito"
                       : "Seguir comprando"}
                   </span>
                 </button>
               ) : null}
               <div>
                 <span className="block font-display font-black text-xs sm:text-base uppercase tracking-wider">
-                  {step === "review" && "TU PEDIDO · RESUMEN COMPLETO"}
-                  {step === "auth" && "PASO 2 · TU CUENTA"}
-                  {step === "fulfillment_payment" && "ENVÍO Y MÉTODO DE PAGO"}
+                  {step === "cart" && "PASO 1 · TU CARRITO"}
+                  {step === "shipping" && "PASO 2 · DATOS DE ENVÍO"}
+                  {step === "payment" && "PASO 3 · MÉTODO DE PAGO"}
                   {step === "success" && "¡PEDIDO CONFIRMADO!"}
                 </span>
                 <span className="hidden sm:block text-[11px] text-sky-200">
@@ -552,47 +559,47 @@ export function FullScreenCheckout() {
               </div>
             </div>
 
-            {/* Interactive Clickable Stepper Pills (Mobile + Desktop) */}
+            {/* Interactive Clickable Stepper Pills: 1. Carrito -> 2. Envío -> 3. Pago */}
             {step !== "success" ? (
               <div className="order-3 lg:order-none w-full lg:w-auto flex items-center justify-center gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider pt-1 lg:pt-0 border-t border-white/10 lg:border-0">
                 <button
                   type="button"
-                  onClick={() => goToCheckoutStep("review")}
-                  className={`px-3 py-1.5 rounded-full transition-colors ${
-                    step === "review"
+                  onClick={() => goToCheckoutStep("cart")}
+                  className={`px-3.5 py-1.5 rounded-full transition-colors ${
+                    step === "cart"
                       ? "bg-brand-mint text-[#0F172A]"
-                      : "bg-white/10 hover:bg-white/25 text-white/90"
+                      : "bg-emerald-500/25 hover:bg-emerald-500/35 text-brand-mint"
                   }`}
                 >
-                  1. Carrito
+                  1. Carrito {step !== "cart" ? "✓" : ""}
                 </button>
                 <span className="text-white/40">→</span>
                 <button
                   type="button"
-                  onClick={() => goToCheckoutStep("auth")}
+                  onClick={() => goToCheckoutStep("shipping")}
                   disabled={cart.length === 0}
-                  className={`px-3 py-1.5 rounded-full transition-colors disabled:opacity-40 ${
-                    step === "auth"
+                  className={`px-3.5 py-1.5 rounded-full transition-colors disabled:opacity-40 ${
+                    step === "shipping"
                       ? "bg-brand-mint text-[#0F172A]"
-                      : user
+                      : step === "payment"
                       ? "bg-emerald-500/25 hover:bg-emerald-500/35 text-brand-mint"
                       : "bg-white/10 hover:bg-white/25 text-white/90"
                   }`}
                 >
-                  2. Cuenta {user ? "✓" : ""}
+                  2. Envío {step === "payment" ? "✓" : ""}
                 </button>
                 <span className="text-white/40">→</span>
                 <button
                   type="button"
-                  onClick={() => goToCheckoutStep("fulfillment_payment")}
+                  onClick={() => goToCheckoutStep("payment")}
                   disabled={cart.length === 0}
-                  className={`px-3 py-1.5 rounded-full transition-colors disabled:opacity-40 ${
-                    step === "fulfillment_payment"
+                  className={`px-3.5 py-1.5 rounded-full transition-colors disabled:opacity-40 ${
+                    step === "payment"
                       ? "bg-brand-mint text-[#0F172A]"
                       : "bg-white/10 hover:bg-white/25 text-white/90"
                   }`}
                 >
-                  3. Envío y Pago
+                  3. Pago
                 </button>
               </div>
             ) : null}
@@ -618,9 +625,9 @@ export function FullScreenCheckout() {
                 transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
               >
                 {/* ============================================================ */}
-                {/* STEP 1: FULL-SCREEN CART & ORDER TOTALS                      */}
+                {/* STEP 1: CARRITO                                              */}
                 {/* ============================================================ */}
-                {step === "review" ? (
+                {step === "cart" ? (
                   cart.length === 0 ? (
                     <div className="max-w-lg mx-auto my-16 text-center bg-white rounded-3xl border border-slate-200 p-10 shadow-sm">
                       <div className="w-16 h-16 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-5">
@@ -864,10 +871,10 @@ export function FullScreenCheckout() {
 
                         <button
                           type="button"
-                          onClick={handleProceedToPayClick}
+                          onClick={() => goToCheckoutStep("shipping")}
                           className="w-full py-4 px-6 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-md transition-all"
                         >
-                          <span>Continuar con el envío y pago</span>
+                          <span>Continuar al Envío</span>
                           <ArrowRight className="w-4 h-4" />
                         </button>
                       </div>
@@ -876,126 +883,18 @@ export function FullScreenCheckout() {
                 ) : null}
 
                 {/* ============================================================ */}
-                {/* STEP 2: AUTH GATE / ACCOUNT STEP                             */}
+                {/* STEP 2: ENVÍO (BILBAO PICKUP / ENVÍO A DOMICILIO)            */}
                 {/* ============================================================ */}
-                {step === "auth" ? (
-                  <div className="py-4 max-w-md mx-auto space-y-4">
-                    <button
-                      type="button"
-                      onClick={() => goToCheckoutStep("review")}
-                      className="inline-flex items-center gap-1.5 text-xs font-display font-bold uppercase tracking-wider text-brand-blue hover:underline"
-                    >
-                      <ArrowLeft className="w-4 h-4" />
-                      Volver al Paso 1 (Carrito)
-                    </button>
-
-                    {user ? (
-                      <div className="bg-white rounded-3xl border border-slate-200 shadow-xl p-6 sm:p-8 space-y-5 text-center">
-                        <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
-                          <UserCheck className="w-7 h-7" />
-                        </div>
-                        <div>
-                          <span className="inline-block px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 font-display font-bold text-[10px] uppercase tracking-widest mb-2">
-                            CUENTA VERIFICADA
-                          </span>
-                          <h3 className="font-display font-black text-lg uppercase text-[#181F26]">
-                            {user.full_name}
-                          </h3>
-                          <p className="text-xs text-slate-500 mt-1">
-                            Sesión iniciada con{" "}
-                            <strong className="text-brand-blue">
-                              {user.email}
-                            </strong>
-                          </p>
-                        </div>
-
-                        <div className="space-y-2.5 pt-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              goToCheckoutStep("fulfillment_payment")
-                            }
-                            className="w-full py-3.5 px-6 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-sm"
-                          >
-                            <span>Continuar a Envío y Pago</span>
-                            <ArrowRight className="w-4 h-4" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => void logout()}
-                            className="w-full py-3 px-5 rounded-full border border-slate-200 hover:border-slate-300 bg-white text-slate-700 font-display font-bold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2"
-                          >
-                            <LogOut className="w-3.5 h-3.5" />
-                            <span>Cambiar de cuenta</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => goToCheckoutStep("review")}
-                            className="w-full py-2.5 text-xs font-bold text-slate-500 hover:text-[#181F26]"
-                          >
-                            ← Volver a revisar productos del carrito
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <AuthFormCard
-                        title="Inicia sesión para completar tu pedido"
-                        subtitle="Entra con tu cuenta, regístrate en segundos o accede con Google para asociar el seguimiento del envío a tu perfil."
-                        onSuccess={() => setStep("fulfillment_payment")}
-                      />
-                    )}
-                  </div>
-                ) : null}
-
-                {/* ============================================================ */}
-                {/* STEP 3: SHIPPING METHOD (BILBAO PICKUP / HOME) + PAYMENT     */}
-                {/* ============================================================ */}
-                {step === "fulfillment_payment" ? (
+                {step === "shipping" ? (
                   <form
-                    onSubmit={handleFinalizeOrder}
+                    onSubmit={handleContinueToPayment}
                     className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
                   >
                     <div className="lg:col-span-8 space-y-8">
-                      {/* Logged in user header with quick step-back links */}
-                      {user ? (
-                        <div className="bg-white rounded-2xl border border-slate-200 px-5 py-4 flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-700">
-                            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
-                            <span>
-                              Comprando como <strong>{user.full_name}</strong> (
-                              <span className="text-brand-blue font-semibold">
-                                {user.email}
-                              </span>
-                              )
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-3 text-xs font-bold">
-                            <button
-                              type="button"
-                              onClick={() => goToCheckoutStep("auth")}
-                              className="text-brand-blue hover:underline"
-                            >
-                              Cambiar cuenta
-                            </button>
-                            <span className="text-slate-300">|</span>
-                            <button
-                              type="button"
-                              onClick={() => goToCheckoutStep("review")}
-                              className="text-slate-600 hover:text-[#181F26] hover:underline"
-                            >
-                              Editar carrito
-                            </button>
-                          </div>
-                        </div>
-                      ) : null}
-
-                      {/* 1. CHOOSE DELIVERY MODE: PICKUP IN BILBAO VS HOME DELIVERY */}
                       <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
                         <div>
                           <span className="text-[11px] font-display font-bold uppercase tracking-widest text-brand-blue">
-                            PASO 1 DE 2 · MÉTODO DE ENTREGA
+                            PASO 2 DE 3 · ENVÍO
                           </span>
                           <h3 className="font-display font-black text-lg uppercase text-[#181F26] mt-1">
                             ¿Prefieres recogida en Bilbao o envío a domicilio?
@@ -1417,12 +1316,209 @@ export function FullScreenCheckout() {
                           </div>
                         )}
                       </div>
+                    </div>
 
-                      {/* 2. PAYMENT METHODS */}
+                    {/* Right 4 cols (Step 2 - Envío): Real-Time Summary & Continue to Payment */}
+                    <div className="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-sm sticky top-28 space-y-5">
+                      <h3 className="font-display font-black text-base uppercase text-[#181F26]">
+                        Resumen de Envío
+                      </h3>
+
+                      {renderFreeShippingBanner()}
+
+                      <div className="space-y-2.5 text-sm border-t border-slate-100 pt-4">
+                        <div className="flex justify-between text-slate-600">
+                          <span>Subtotal de productos</span>
+                          <strong>{formatEur(shippingQuote.subtotalEur)}</strong>
+                        </div>
+
+                        {shippingQuote.discountCents > 0 ? (
+                          <div className="flex justify-between text-emerald-600 font-semibold">
+                            <span>Descuentos aplicados ({appliedPromo})</span>
+                            <span>-{formatEur(shippingQuote.discountEur)}</span>
+                          </div>
+                        ) : null}
+
+                        <div className="flex justify-between text-slate-600">
+                          <span>
+                            Coste del envío
+                            {shippingQuote.method
+                              ? ` (${shippingQuote.method.name})`
+                              : ""}
+                          </span>
+                          <strong>
+                            {deliveryMode === "home_shipping" &&
+                            !shippingQuote.canCheckout &&
+                            shippingQuote.destinationValidation?.reasonCode !==
+                              "MISSING_POSTAL_CODE" ? (
+                              <span className="text-rose-600 text-xs">
+                                No disponible
+                              </span>
+                            ) : shippingQuote.shippingCostCents === 0 ? (
+                              <span className="text-emerald-700">
+                                0,00 € (GRATIS)
+                              </span>
+                            ) : (
+                              formatEur(shippingQuote.shippingEur)
+                            )}
+                          </strong>
+                        </div>
+
+                        {shippingQuote.bulkySurchargeCents > 0 ? (
+                          <div className="flex justify-between text-amber-700 text-xs">
+                            <span>Incluye suplemento voluminoso</span>
+                            <span>
+                              +
+                              {formatEur(
+                                centsToEur(shippingQuote.bulkySurchargeCents)
+                              )}
+                            </span>
+                          </div>
+                        ) : null}
+
+                        {shippingQuote.estimatedDaysLabel ? (
+                          <div className="flex justify-between text-slate-500 text-xs">
+                            <span>Plazo orientativo</span>
+                            <span className="font-semibold text-slate-700">
+                              {shippingQuote.estimatedDaysLabel}
+                            </span>
+                          </div>
+                        ) : null}
+
+                        <div className="pt-3 border-t-2 border-[#181F26] flex justify-between items-center">
+                          <span className="font-display font-black text-base uppercase text-[#181F26]">
+                            TOTAL
+                          </span>
+                          <span className="font-display font-black text-2xl text-[#181F26]">
+                            {formatEur(shippingQuote.totalEur)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {errorMsg ? (
+                        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+                          {errorMsg}
+                        </div>
+                      ) : null}
+
+                      <button
+                        type="submit"
+                        disabled={!shippingQuote.canCheckout}
+                        className="w-full py-4 px-6 rounded-full bg-brand-mint hover:bg-brand-mintHover disabled:opacity-50 disabled:cursor-not-allowed text-[#0F172A] font-display font-black text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-md transition-all"
+                      >
+                        <span>
+                          {!shippingQuote.canCheckout
+                            ? deliveryMode === "home_shipping" &&
+                              !postalCode.trim()
+                              ? "Introduce tu código postal"
+                              : "Destino de envío bloqueado"
+                            : "Continuar al Pago"}
+                        </span>
+                        {shippingQuote.canCheckout ? (
+                          <ArrowRight className="w-4 h-4" />
+                        ) : null}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => goToCheckoutStep("cart")}
+                        className="w-full py-2.5 text-xs font-bold text-slate-600 hover:text-[#181F26] inline-flex items-center justify-center gap-1.5"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Volver a 1. Carrito</span>
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
+
+                {/* ============================================================ */}
+                {/* STEP 3: PAGO (CUENTA + MÉTODO DE PAGO + CONFIRMACIÓN)        */}
+                {/* ============================================================ */}
+                {step === "payment" ? (
+                  <form
+                    onSubmit={handleFinalizeOrder}
+                    className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
+                  >
+                    <div className="lg:col-span-8 space-y-6">
+                      {/* Selected Shipping Recap Card with quick back-to-shipping button */}
+                      <div className="bg-white rounded-2xl border border-slate-200 px-5 py-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+                        <div className="flex items-start gap-3 text-xs text-slate-700">
+                          {deliveryMode === "pickup" ? (
+                            <Store className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                          ) : (
+                            <Truck className="w-5 h-5 text-brand-blue shrink-0 mt-0.5" />
+                          )}
+                          <div>
+                            <div className="font-display font-extrabold uppercase text-[#181F26]">
+                              {shippingQuote.method?.name ||
+                                (deliveryMode === "pickup"
+                                  ? "Recogida en tienda (Bilbao)"
+                                  : "Envío a domicilio")}
+                            </div>
+                            <div className="text-slate-500 mt-0.5">
+                              {deliveryMode === "pickup" ? (
+                                <>
+                                  {customerName} · Tel. {customerPhone} ·{" "}
+                                  {activePickupMethod?.store_address ||
+                                    "Bilbao"}
+                                </>
+                              ) : (
+                                <>
+                                  {customerName} · {addressLine}
+                                  {floorDoor ? `, ${floorDoor}` : ""} ·{" "}
+                                  {postalCode} {city} ({province})
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => goToCheckoutStep("shipping")}
+                          className="text-xs font-bold text-brand-blue hover:underline shrink-0"
+                        >
+                          Modificar envío
+                        </button>
+                      </div>
+
+                      {/* Account Verification / Auth Gate only at Payment time */}
+                      {!user ? (
+                        <div className="py-2">
+                          <AuthFormCard
+                            title="Inicia sesión para procesar el pago"
+                            subtitle="Entra con tu correo, crea una cuenta o accede rápido con Google para confirmar el pedido."
+                          />
+                        </div>
+                      ) : (
+                        <>
+                          <div className="bg-white rounded-2xl border border-slate-200 px-5 py-4 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+                            <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-700">
+                              <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+                              <span>
+                                Comprando como{" "}
+                                <strong>{user.full_name}</strong> (
+                                <span className="text-brand-blue font-semibold">
+                                  {user.email}
+                                </span>
+                                )
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void logout()}
+                              className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-rose-600"
+                            >
+                              <LogOut className="w-3.5 h-3.5" />
+                              <span>Cambiar cuenta</span>
+                            </button>
+                          </div>
+
+                      {/* PAYMENT METHODS */}
                       <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-5">
                         <div>
                           <span className="text-[11px] font-display font-bold uppercase tracking-widest text-brand-blue">
-                            PASO 2 DE 2 · PAGO
+                            PASO 3 DE 3 · PAGO
                           </span>
                           <h3 className="font-display font-black text-lg uppercase text-[#181F26] mt-1">
                             Selecciona tu método de pago
@@ -1586,6 +1682,8 @@ export function FullScreenCheckout() {
                           </div>
                         ) : null}
                       </div>
+                        </>
+                      )}
                     </div>
 
                     {/* Right 4 cols: Real-Time Cart & Shipping Breakdown */}
@@ -1693,17 +1791,14 @@ export function FullScreenCheckout() {
 
                       <button
                         type="submit"
-                        disabled={submitting || !shippingQuote.canCheckout}
+                        disabled={submitting || !user || !shippingQuote.canCheckout}
                         className="w-full py-4 px-6 rounded-full bg-brand-mint hover:bg-brand-mintHover disabled:opacity-50 disabled:cursor-not-allowed text-[#0F172A] font-display font-black text-xs sm:text-sm uppercase tracking-wider shadow-md transition-all"
                       >
                         {submitting
                           ? "Validando y procesando..."
-                          : !shippingQuote.canCheckout
-                          ? deliveryMode === "home_shipping" &&
-                            !postalCode.trim()
-                            ? "Introduce tu código postal"
-                            : "Destino de envío bloqueado"
-                          : `Finalizar Pedido · ${formatEur(
+                          : !user
+                          ? "Inicia sesión para pagar"
+                          : `Finalizar y Pagar · ${formatEur(
                               shippingQuote.totalEur
                             )}`}
                       </button>
@@ -1711,15 +1806,15 @@ export function FullScreenCheckout() {
                       <div className="flex items-center justify-between gap-2 pt-1 text-xs font-bold">
                         <button
                           type="button"
-                          onClick={handleStepBack}
+                          onClick={() => goToCheckoutStep("shipping")}
                           className="inline-flex items-center gap-1 text-slate-600 hover:text-[#181F26]"
                         >
                           <ArrowLeft className="w-3.5 h-3.5" />
-                          <span>Paso anterior (Cuenta)</span>
+                          <span>Volver a 2. Envío</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => goToCheckoutStep("review")}
+                          onClick={() => goToCheckoutStep("cart")}
                           className="text-brand-blue hover:underline"
                         >
                           Volver a 1. Carrito
