@@ -242,7 +242,7 @@ export function AdminShippingSection({
       {/* Architecture Info Banner */}
       <div className="bg-[#181F26] text-white rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <span className="inline-block px-2.5 py-0.5 rounded-full bg-brand-mint text-[#0F172A] font-display font-extrabold text-[10px] uppercase tracking-wider">
+          <span className="inline-block px-2.5 py-0.5 rounded-full bg-white text-[#111111] font-display font-extrabold text-[10px] uppercase tracking-wider">
             LOGÍSTICA SWITCH SKATE SHOP · BILBAO
           </span>
           <h2 className="font-display font-black text-lg uppercase">
@@ -443,7 +443,7 @@ export function AdminShippingSection({
                 sort_order: methods.length + 1,
               })
             }
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] text-xs font-display font-black uppercase tracking-wider shadow-sm"
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white text-xs font-display font-black uppercase tracking-wider shadow-sm"
           >
             <Plus className="w-4 h-4" />
             Nuevo Método de Envío
@@ -758,7 +758,7 @@ export function AdminShippingSection({
                   <button
                     type="submit"
                     disabled={saving}
-                    className="px-6 py-2.5 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs uppercase tracking-wider"
+                    className="px-6 py-2.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white font-display font-black text-xs uppercase tracking-wider"
                   >
                     {saving ? "Guardando..." : "Guardar Zona"}
                   </button>
@@ -1062,7 +1062,7 @@ export function AdminShippingSection({
                   <button
                     type="submit"
                     disabled={saving}
-                    className="px-6 py-2.5 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs uppercase tracking-wider"
+                    className="px-6 py-2.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white font-display font-black text-xs uppercase tracking-wider"
                   >
                     {saving ? "Guardando..." : "Guardar Método"}
                   </button>

@@ -53,6 +53,7 @@ import {
 } from "@/lib/shipping/spain-geography";
 import { SkateProductVisual } from "./SkateProductVisual";
 import { AuthFormCard } from "./AuthFormCard";
+import { SwitchLogo } from "./SwitchLogo";
 
 type CheckoutStep = "cart" | "shipping" | "payment" | "success";
 
@@ -412,7 +413,7 @@ export function FullScreenCheckout() {
                   phone: customerPhone.trim(),
                   pickup_store:
                     shippingQuote.method.store_address ||
-                    "Switch Skate Shop Bilbao — Casco Viejo, 48005 Bilbao",
+                    "Switch Skate Shop Bilbao — Calle Esperanza, Bilbao (Tel. 617 663 599)",
                 }
               : {
                   full_name: customerName.trim(),
@@ -465,8 +466,8 @@ export function FullScreenCheckout() {
       <div
         className={`rounded-2xl p-3.5 border text-xs space-y-2 ${
           fp.unlocked
-            ? "bg-emerald-50 border-emerald-200 text-emerald-900"
-            : "bg-sky-50/80 border-sky-200 text-slate-800"
+            ? "bg-neutral-900 border-black text-white"
+            : "bg-neutral-50 border-neutral-200 text-[#111111]"
         }`}
       >
         <div className="flex items-center justify-between gap-2">
@@ -478,7 +479,7 @@ export function FullScreenCheckout() {
             ) : (
               <>
                 Añade{" "}
-                <strong className="text-brand-blue">
+                <strong className="underline">
                   {formatEur(fp.remainingEur)}
                 </strong>{" "}
                 más para conseguir <strong>envío GRATIS</strong> (desde{" "}
@@ -488,14 +489,14 @@ export function FullScreenCheckout() {
           </span>
           <Truck
             className={`w-4 h-4 shrink-0 ${
-              fp.unlocked ? "text-emerald-600" : "text-brand-blue"
+              fp.unlocked ? "text-white" : "text-[#111111]"
             }`}
           />
         </div>
-        <div className="h-2 w-full rounded-full bg-white/90 overflow-hidden border border-slate-200/70">
+        <div className="h-2 w-full rounded-full bg-neutral-200 overflow-hidden">
           <div
             className={`h-full rounded-full transition-all duration-300 ${
-              fp.unlocked ? "bg-emerald-500" : "bg-brand-blue"
+              fp.unlocked ? "bg-white" : "bg-[#111111]"
             }`}
             style={{ width: `${fp.progressPercent}%` }}
           />
@@ -527,14 +528,14 @@ export function FullScreenCheckout() {
           aria-modal="true"
           aria-label="Terminar pedido a pantalla completa"
         >
-          {/* Top Full-Screen Header Bar */}
-          <div className="sticky top-0 z-20 bg-[#144675] text-white border-b border-white/15 px-5 sm:px-10 py-3 sm:py-0 sm:h-20 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          {/* Top Full-Screen Header Bar (Monochrome Black & White + Official Switch Logo) */}
+          <div className="sticky top-0 z-20 bg-[#0D0D0D] text-white border-b border-white/15 px-5 sm:px-10 py-3 sm:py-0 sm:h-20 flex flex-wrap items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-3 sm:gap-4">
               {step !== "success" ? (
                 <button
                   type="button"
                   onClick={handleStepBack}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 transition-colors"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>
@@ -546,6 +547,10 @@ export function FullScreenCheckout() {
                   </span>
                 </button>
               ) : null}
+              <SwitchLogo
+                className="w-10 h-10 hidden sm:flex"
+                ringClassName="border border-white/75"
+              />
               <div>
                 <span className="block font-display font-black text-xs sm:text-base uppercase tracking-wider">
                   {step === "cart" && "PASO 1 · TU CARRITO"}
@@ -553,8 +558,8 @@ export function FullScreenCheckout() {
                   {step === "payment" && "PASO 3 · MÉTODO DE PAGO"}
                   {step === "success" && "¡PEDIDO CONFIRMADO!"}
                 </span>
-                <span className="hidden sm:block text-[11px] text-sky-200">
-                  Switch Skate Shop · Bilbao, España · Compra segura en EUR (€)
+                <span className="hidden sm:block text-[11px] text-neutral-400">
+                  Switch Skate Shop Bilbao · Calle Esperanza · Compra segura en EUR (€)
                 </span>
               </div>
             </div>
@@ -567,8 +572,8 @@ export function FullScreenCheckout() {
                   onClick={() => goToCheckoutStep("cart")}
                   className={`px-3.5 py-1.5 rounded-full transition-colors ${
                     step === "cart"
-                      ? "bg-brand-mint text-[#0F172A]"
-                      : "bg-emerald-500/25 hover:bg-emerald-500/35 text-brand-mint"
+                      ? "bg-white text-[#0D0D0D]"
+                      : "bg-white/15 hover:bg-white/25 text-white"
                   }`}
                 >
                   1. Carrito {step !== "cart" ? "✓" : ""}
@@ -580,10 +585,10 @@ export function FullScreenCheckout() {
                   disabled={cart.length === 0}
                   className={`px-3.5 py-1.5 rounded-full transition-colors disabled:opacity-40 ${
                     step === "shipping"
-                      ? "bg-brand-mint text-[#0F172A]"
+                      ? "bg-white text-[#0D0D0D]"
                       : step === "payment"
-                      ? "bg-emerald-500/25 hover:bg-emerald-500/35 text-brand-mint"
-                      : "bg-white/10 hover:bg-white/25 text-white/90"
+                      ? "bg-white/15 hover:bg-white/25 text-white"
+                      : "bg-white/10 hover:bg-white/20 text-white/75"
                   }`}
                 >
                   2. Envío {step === "payment" ? "✓" : ""}
@@ -595,8 +600,8 @@ export function FullScreenCheckout() {
                   disabled={cart.length === 0}
                   className={`px-3.5 py-1.5 rounded-full transition-colors disabled:opacity-40 ${
                     step === "payment"
-                      ? "bg-brand-mint text-[#0F172A]"
-                      : "bg-white/10 hover:bg-white/25 text-white/90"
+                      ? "bg-white text-[#0D0D0D]"
+                      : "bg-white/10 hover:bg-white/20 text-white/75"
                   }`}
                 >
                   3. Pago
@@ -643,7 +648,7 @@ export function FullScreenCheckout() {
                       <button
                         type="button"
                         onClick={closeFullScreenOrder}
-                        className="px-7 py-3.5 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-extrabold text-xs uppercase tracking-wider"
+                        className="px-7 py-3.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white font-display font-extrabold text-xs uppercase tracking-wider"
                       >
                         Explorar catálogo
                       </button>
@@ -855,7 +860,7 @@ export function FullScreenCheckout() {
                         </div>
 
                         {user ? (
-                          <div className="p-3 rounded-2xl bg-sky-50 border border-sky-100 text-xs text-slate-700">
+                          <div className="p-3 rounded-2xl bg-neutral-100 border border-neutral-200 text-xs text-neutral-700">
                             Sesión activa como{" "}
                             <strong className="text-brand-blue">
                               {user.email}
@@ -872,7 +877,7 @@ export function FullScreenCheckout() {
                         <button
                           type="button"
                           onClick={() => goToCheckoutStep("shipping")}
-                          className="w-full py-4 px-6 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-md transition-all"
+                          className="w-full py-4 px-6 rounded-full bg-[#111111] hover:bg-neutral-800 text-white font-display font-black text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-md transition-all"
                         >
                           <span>Continuar al Envío</span>
                           <ArrowRight className="w-4 h-4" />
@@ -912,7 +917,7 @@ export function FullScreenCheckout() {
                             }}
                             className={`text-left p-5 rounded-2xl border-2 transition-all flex flex-col justify-between ${
                               deliveryMode === "home_shipping"
-                                ? "border-brand-blue bg-sky-50/70 shadow-sm"
+                                ? "border-[#111111] bg-neutral-50 shadow-sm"
                                 : "border-slate-200 hover:border-slate-300 bg-white"
                             }`}
                           >
@@ -965,7 +970,7 @@ export function FullScreenCheckout() {
                               !activePickupMethod
                                 ? "border-slate-200 bg-slate-50 opacity-50 cursor-not-allowed"
                                 : deliveryMode === "pickup"
-                                ? "border-brand-blue bg-sky-50/70 shadow-sm"
+                                ? "border-[#111111] bg-neutral-50 shadow-sm"
                                 : "border-slate-200 hover:border-slate-300 bg-white"
                             }`}
                           >
@@ -1186,7 +1191,7 @@ export function FullScreenCheckout() {
                             {shippingQuote.canCheckout &&
                             shippingQuote.zone &&
                             shippingQuote.method ? (
-                              <div className="rounded-2xl bg-sky-50/80 border border-sky-200 p-4 space-y-3">
+                              <div className="rounded-2xl bg-neutral-50 border border-neutral-300 p-4 space-y-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                                   <div className="flex items-center gap-2 text-slate-800">
                                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -1404,7 +1409,7 @@ export function FullScreenCheckout() {
                       <button
                         type="submit"
                         disabled={!shippingQuote.canCheckout}
-                        className="w-full py-4 px-6 rounded-full bg-brand-mint hover:bg-brand-mintHover disabled:opacity-50 disabled:cursor-not-allowed text-[#0F172A] font-display font-black text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-md transition-all"
+                        className="w-full py-4 px-6 rounded-full bg-[#111111] hover:bg-neutral-800 disabled:opacity-45 disabled:cursor-not-allowed text-white font-display font-black text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-md transition-all"
                       >
                         <span>
                           {!shippingQuote.canCheckout
@@ -1532,7 +1537,7 @@ export function FullScreenCheckout() {
                             onClick={() => setPayment("stripe")}
                             className={`text-left p-5 rounded-2xl border-2 transition-all ${
                               payment === "stripe"
-                                ? "border-brand-blue bg-sky-50/70"
+                                ? "border-[#111111] bg-neutral-50"
                                 : "border-slate-200 hover:border-slate-300"
                             }`}
                           >
@@ -1553,7 +1558,7 @@ export function FullScreenCheckout() {
                             onClick={() => setPayment("paypal")}
                             className={`text-left p-5 rounded-2xl border-2 transition-all ${
                               payment === "paypal"
-                                ? "border-brand-blue bg-sky-50/70"
+                                ? "border-[#111111] bg-neutral-50"
                                 : "border-slate-200 hover:border-slate-300"
                             }`}
                           >
@@ -1575,7 +1580,7 @@ export function FullScreenCheckout() {
                               onClick={() => setPayment("cash")}
                               className={`text-left p-5 rounded-2xl border-2 transition-all ${
                                 payment === "cash"
-                                  ? "border-brand-blue bg-sky-50/70"
+                                  ? "border-[#111111] bg-neutral-50"
                                   : "border-slate-200 hover:border-slate-300"
                               }`}
                             >
@@ -1792,7 +1797,7 @@ export function FullScreenCheckout() {
                       <button
                         type="submit"
                         disabled={submitting || !user || !shippingQuote.canCheckout}
-                        className="w-full py-4 px-6 rounded-full bg-brand-mint hover:bg-brand-mintHover disabled:opacity-50 disabled:cursor-not-allowed text-[#0F172A] font-display font-black text-xs sm:text-sm uppercase tracking-wider shadow-md transition-all"
+                        className="w-full py-4 px-6 rounded-full bg-[#111111] hover:bg-neutral-800 disabled:opacity-45 disabled:cursor-not-allowed text-white font-display font-black text-xs sm:text-sm uppercase tracking-wider shadow-md transition-all"
                       >
                         {submitting
                           ? "Validando y procesando..."
@@ -1829,7 +1834,7 @@ export function FullScreenCheckout() {
                 {/* ============================================================ */}
                 {step === "success" && completedOrder ? (
                   <div className="max-w-2xl mx-auto bg-white rounded-3xl border border-slate-200 shadow-lg p-7 sm:p-10 text-center space-y-6">
-                    <div className="w-16 h-16 rounded-2xl bg-brand-mint/25 text-emerald-700 flex items-center justify-center mx-auto">
+                    <div className="w-16 h-16 rounded-2xl bg-neutral-100 text-[#111111] flex items-center justify-center mx-auto">
                       <CheckCircle2 className="w-9 h-9" />
                     </div>
 
@@ -1848,7 +1853,7 @@ export function FullScreenCheckout() {
 
                     {/* Honest Notification & Shipping Status Cards */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-left">
-                      <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 space-y-1.5">
+                      <div className="p-4 rounded-2xl bg-neutral-50 border border-neutral-200 space-y-1.5">
                         <div className="flex items-center gap-2 text-xs font-display font-bold uppercase text-brand-blue">
                           <Mail className="w-4 h-4" />
                           <span>
@@ -1987,7 +1992,7 @@ export function FullScreenCheckout() {
                       <button
                         type="button"
                         onClick={closeFullScreenOrder}
-                        className="px-7 py-3.5 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs uppercase tracking-wider"
+                        className="px-7 py-3.5 rounded-full bg-white border-2 border-[#111111] hover:bg-neutral-100 text-[#111111] font-display font-black text-xs uppercase tracking-wider"
                       >
                         Volver a la tienda
                       </button>

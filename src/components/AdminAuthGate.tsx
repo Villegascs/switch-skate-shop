@@ -3,10 +3,11 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Lock, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Lock, ShieldAlert } from "lucide-react";
 import { AuthUser } from "@/lib/types";
 import { useShop } from "@/context/ShopContext";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { SwitchLogo } from "./SwitchLogo";
 
 export function AdminAuthGate({
   currentUser,
@@ -122,7 +123,7 @@ export function AdminAuthGate({
               await logout();
               await handleGoogleAdminSignIn();
             }}
-            className="w-full py-3.5 px-5 rounded-full bg-[#181F26] hover:bg-slate-800 text-brand-mint font-display font-bold text-xs uppercase tracking-wider transition-all"
+            className="w-full py-3.5 px-5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white font-display font-bold text-xs uppercase tracking-wider transition-all"
           >
             {loading
               ? "Redirigiendo a Google..."
@@ -141,20 +142,18 @@ export function AdminAuthGate({
         transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
         className="bg-white rounded-3xl border border-slate-200 shadow-xl p-7 sm:p-9 text-center space-y-6"
       >
-        <div className="w-14 h-14 rounded-2xl bg-brand-blue/10 text-brand-blue flex items-center justify-center mx-auto">
-          <ShieldCheck className="w-7 h-7" />
-        </div>
+        <SwitchLogo className="w-20 h-20 mx-auto" />
 
         <div>
-          <span className="inline-block px-3 py-1 rounded-full bg-brand-blue/10 text-brand-blue font-display font-bold text-[10px] uppercase tracking-widest mb-2">
-            SWITCH SKATE SHOP · BACKOFFICE
+          <span className="inline-block px-3 py-1 rounded-full bg-neutral-100 text-[#111111] font-display font-bold text-[10px] uppercase tracking-widest mb-2">
+            SWITCH SKATE SHOP · BILBAO
           </span>
-          <h1 className="font-display font-black text-xl sm:text-2xl uppercase text-[#181F26]">
+          <h1 className="font-display font-black text-xl sm:text-2xl uppercase text-[#111111]">
             Acceso Administrador
           </h1>
-          <p className="text-xs text-slate-500 mt-2 leading-relaxed">
+          <p className="text-xs text-neutral-500 mt-2 leading-relaxed">
             Inicia sesión con la cuenta oficial de Google de Switch Skate Shop
-            para gestionar inventario, órdenes y campañas.
+            para gestionar inventario, envíos, órdenes y campañas.
           </p>
         </div>
 

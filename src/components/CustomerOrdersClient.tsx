@@ -94,18 +94,18 @@ export function CustomerOrdersClient({
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
-      {/* Top Hero Banner preserving transparent Navbar contrast */}
-      <section className="bg-gradient-to-br from-[#10385F] via-[#144675] to-[#1D5E9A] text-white pt-28 pb-14 px-5 sm:px-8">
+      {/* Top Monochrome Hero Banner preserving transparent Navbar contrast */}
+      <section className="bg-gradient-to-b from-[#0A0A0A] to-[#171717] text-white pt-28 pb-14 px-5 sm:px-8">
         <div className="max-w-5xl mx-auto space-y-3">
-          <span className="inline-block px-3.5 py-1 rounded-full bg-brand-mint text-[#0F172A] font-display font-extrabold text-[10px] uppercase tracking-widest">
+          <span className="inline-block px-3.5 py-1 rounded-full bg-white text-[#111111] font-display font-extrabold text-[10px] uppercase tracking-widest">
             SWITCH SKATE SHOP · BILBAO
           </span>
           <h1 className="font-display font-black text-3xl sm:text-4xl uppercase tracking-tight">
             Mis Pedidos y Seguimiento
           </h1>
-          <p className="text-sm text-sky-100 max-w-2xl">
-            Consulta en tiempo real el estado de preparación, recogida en nuestra
-            tienda de Bilbao o el enlace de seguimiento del transportista.
+          <p className="text-sm text-neutral-300 max-w-2xl">
+            Consulta en tiempo real el estado de preparación, recogida en Calle
+            Esperanza (Bilbao) o el enlace de seguimiento del transportista.
           </p>
         </div>
       </section>
@@ -134,7 +134,7 @@ export function CustomerOrdersClient({
             </p>
             <Link
               href="/productos"
-              className="inline-block px-7 py-3.5 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs uppercase tracking-wider"
+              className="inline-block px-7 py-3.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white font-display font-black text-xs uppercase tracking-wider"
             >
               Ver catálogo
             </Link>
@@ -234,11 +234,11 @@ export function CustomerOrdersClient({
                   order.tracking_url ? (
                     <div className="rounded-2xl bg-[#181F26] text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div className="space-y-1 text-xs">
-                        <div className="flex items-center gap-2 text-brand-mint font-display font-extrabold uppercase tracking-wider">
+                        <div className="flex items-center gap-2 text-white font-display font-extrabold uppercase tracking-wider">
                           <Truck className="w-4 h-4" />
                           <span>Información de Seguimiento</span>
                         </div>
-                        <div className="text-slate-200 space-x-3">
+                        <div className="text-neutral-300 space-x-3">
                           {order.carrier_name ? (
                             <span>
                               Transportista:{" "}
@@ -250,7 +250,7 @@ export function CustomerOrdersClient({
                           {order.tracking_number ? (
                             <span>
                               Nº seguimiento:{" "}
-                              <strong className="font-mono text-brand-mint">
+                              <strong className="font-mono text-white underline">
                                 {order.tracking_number}
                               </strong>
                             </span>
@@ -263,7 +263,7 @@ export function CustomerOrdersClient({
                           href={order.tracking_url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs uppercase tracking-wider shrink-0"
+                          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-white hover:bg-neutral-200 text-[#111111] font-display font-black text-xs uppercase tracking-wider shrink-0"
                         >
                           <span>Seguir paquete</span>
                           <ExternalLink className="w-3.5 h-3.5" />

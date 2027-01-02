@@ -11,7 +11,11 @@ import { SmoothScroll } from "@/components/SmoothScroll";
 export const metadata: Metadata = {
   title: "Switch Skate Shop Bilbao | Skateboards, Gorros Skater & Hardware",
   description:
-    "Tienda online de skate en Bilbao, España. Skateboards Pro de 7 láminas, Gorros Skater Fisherman, Setups Completos y Hardware con recogida en tienda o envío peninsular.",
+    "Switch Skate Shop Bilbao (Calle Esperanza · 617663599). Skateboards Pro de 7 láminas, Gorros Skater, Setups Completos y Hardware.",
+  icons: {
+    icon: "/images/switch-logo.jpg",
+    apple: "/images/switch-logo.jpg",
+  },
 };
 
 export default function RootLayout({

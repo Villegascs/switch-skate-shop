@@ -52,6 +52,7 @@ import {
 import { KNOWN_CARRIERS, suggestCarrierTrackingUrl } from "@/lib/shipping/carriers";
 import { AdminShippingSection } from "./AdminShippingSection";
 import { SkateProductVisual } from "./SkateProductVisual";
+import { SwitchLogo } from "./SwitchLogo";
 import { useShop } from "@/context/ShopContext";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -544,7 +545,7 @@ export function AdminDashboardClient({
     <div className="max-w-7xl mx-auto px-5 sm:px-8 py-10 space-y-8">
       {/* Toast Notification */}
       {toast ? (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-full bg-[#181F26] text-brand-mint text-xs font-display font-bold uppercase tracking-wider shadow-2xl flex items-center gap-2">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-full bg-[#111111] text-white text-xs font-display font-bold uppercase tracking-wider shadow-2xl flex items-center gap-2 border border-white/15">
           <CheckCircle2 className="w-4 h-4" />
           <span>{toast}</span>
         </div>
@@ -552,13 +553,16 @@ export function AdminDashboardClient({
 
       {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <span className="inline-block px-3 py-1 rounded-full bg-brand-blue/10 text-brand-blue font-display font-bold text-[10px] uppercase tracking-widest">
-            SWITCH SKATE SHOP · BACKOFFICE
-          </span>
-          <h1 className="font-display font-black text-2xl sm:text-3xl uppercase text-[#181F26] mt-1.5">
-            Panel de Administración
-          </h1>
+        <div className="flex items-center gap-3.5">
+          <SwitchLogo className="w-14 h-14" />
+          <div>
+            <span className="inline-block px-3 py-1 rounded-full bg-neutral-200 text-[#111111] font-display font-bold text-[10px] uppercase tracking-widest">
+              SWITCH SKATE SHOP BILBAO · BACKOFFICE
+            </span>
+            <h1 className="font-display font-black text-2xl sm:text-3xl uppercase text-[#111111] mt-1">
+              Panel de Administración
+            </h1>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
@@ -584,9 +588,9 @@ export function AdminDashboardClient({
               await logout();
               router.refresh();
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#181F26] hover:bg-slate-800 text-xs font-bold uppercase tracking-wider text-white shadow-sm"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-xs font-bold uppercase tracking-wider text-white shadow-sm"
           >
-            <LogOut className="w-3.5 h-3.5 text-brand-mint" />
+            <LogOut className="w-3.5 h-3.5 text-white" />
             Salir
           </button>
         </div>
@@ -693,15 +697,15 @@ export function AdminDashboardClient({
               onClick={() => setTab(t.id)}
               className={`relative inline-flex items-center gap-2 px-5 py-3 rounded-full text-xs font-display font-bold uppercase tracking-wider transition-colors ${
                 active
-                  ? "text-brand-mint"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  ? "text-white"
+                  : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"
               }`}
             >
               {active ? (
                 <motion.span
                   layoutId="admin-main-tab-pill"
                   transition={{ type: "spring", stiffness: 430, damping: 32 }}
-                  className="absolute inset-0 rounded-full bg-[#181F26] shadow-sm"
+                  className="absolute inset-0 rounded-full bg-[#111111] shadow-sm"
                 />
               ) : null}
               <Icon className="relative z-10 w-4 h-4" />
@@ -1032,7 +1036,7 @@ export function AdminDashboardClient({
                             type="button"
                             disabled={savingTrackingId === order.id}
                             onClick={() => void handleSaveOrderTracking(order)}
-                            className="w-full h-full py-2 px-3 rounded-xl bg-[#181F26] hover:bg-slate-800 text-brand-mint text-[11px] font-display font-bold uppercase tracking-wider"
+                            className="w-full h-full py-2 px-3 rounded-xl bg-[#111111] hover:bg-neutral-800 text-white text-[11px] font-display font-bold uppercase tracking-wider"
                           >
                             {savingTrackingId === order.id
                               ? "..."
@@ -1088,7 +1092,7 @@ export function AdminDashboardClient({
           <div className="lg:col-span-4 bg-[#181F26] text-white rounded-3xl p-6 space-y-4 sticky top-28">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-brand-mint text-[#0F172A] flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl bg-white text-[#111111] flex items-center justify-center">
                   <Bot className="w-5 h-5" />
                 </div>
                 <div>
@@ -1098,8 +1102,8 @@ export function AdminDashboardClient({
                   <span
                     className={`text-[11px] ${
                       servicesConfigured.telegram
-                        ? "text-brand-mint"
-                        : "text-amber-300"
+                        ? "text-emerald-400"
+                        : "text-neutral-400"
                     }`}
                   >
                     {servicesConfigured.telegram
@@ -1130,7 +1134,7 @@ export function AdminDashboardClient({
                   key={log.id}
                   className="p-3.5 rounded-2xl bg-white/5 border border-white/10 text-xs space-y-1.5"
                 >
-                  <div className="flex items-center justify-between text-[10px] text-brand-mint font-bold uppercase">
+                  <div className="flex items-center justify-between text-[10px] text-white font-bold uppercase">
                     <span>Orden #{log.order_number}</span>
                     <span>
                       {new Date(log.created_at).toLocaleTimeString("es-ES", {
@@ -1190,7 +1194,7 @@ export function AdminDashboardClient({
                   active: true,
                 })
               }
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs uppercase tracking-wider shadow-sm"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#111111] hover:bg-neutral-800 text-white font-display font-black text-xs uppercase tracking-wider shadow-sm"
             >
               <Plus className="w-4 h-4" />
               Nuevo Producto
@@ -1547,7 +1551,7 @@ export function AdminDashboardClient({
               <button
                 type="submit"
                 disabled={sendingPromo || selectedEmails.length === 0}
-                className="w-full py-3.5 rounded-full bg-brand-mint hover:bg-brand-mintHover disabled:opacity-50 text-[#0F172A] font-display font-black text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-sm"
+                className="w-full py-3.5 rounded-full bg-[#111111] hover:bg-neutral-800 disabled:opacity-50 text-white font-display font-black text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-sm"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>
@@ -1619,7 +1623,7 @@ export function AdminDashboardClient({
                   notify("Nueva tarjeta añadida al Lookbook");
                 }
               }}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs uppercase tracking-wider shadow-sm"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#111111] hover:bg-neutral-800 text-white font-display font-black text-xs uppercase tracking-wider shadow-sm"
             >
               <Plus className="w-4 h-4" />
               Añadir Tarjeta
@@ -1672,7 +1676,7 @@ export function AdminDashboardClient({
 
                     {/* Direct Photo Upload Button */}
                     <div className="absolute inset-x-3 bottom-3">
-                      <label className="w-full cursor-pointer py-2.5 px-3 rounded-2xl bg-white/95 hover:bg-brand-mint text-[#0F172A] font-display font-extrabold text-[11px] uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition-colors">
+                      <label className="w-full cursor-pointer py-2.5 px-3 rounded-2xl bg-white/95 hover:bg-[#111111] text-[#111111] hover:text-white font-display font-extrabold text-[11px] uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition-colors">
                         <Upload className="w-3.5 h-3.5" />
                         <span>
                           {isUploadingThis ? "Subiendo..." : "Cambiar imagen"}
@@ -2153,9 +2157,9 @@ export function AdminDashboardClient({
                         <span
                           className={`absolute bottom-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase ${
                             idx === 0
-                              ? "bg-[#181F26] text-brand-mint"
+                              ? "bg-[#111111] text-white"
                               : idx === 1
-                              ? "bg-brand-blue text-white"
+                              ? "bg-neutral-700 text-white"
                               : "bg-slate-800/75 text-white"
                           }`}
                         >
@@ -2327,7 +2331,7 @@ export function AdminDashboardClient({
                 <button
                   type="submit"
                   disabled={savingProduct}
-                  className="px-6 py-2.5 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs uppercase tracking-wider"
+                  className="px-6 py-2.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white font-display font-black text-xs uppercase tracking-wider"
                 >
                   {savingProduct ? "Guardando..." : "Guardar Producto"}
                 </button>

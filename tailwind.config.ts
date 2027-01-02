@@ -10,13 +10,13 @@ const config: Config = {
     extend: {
       colors: {
         brand: {
-          blue: "#1D5E9A",
-          blueDark: "#134370",
-          blueCard: "#2C689E",
-          mint: "#2CE59B",
-          mintHover: "#20C985",
-          dark: "#181F26",
-          border: "#E8ECF1",
+          blue: "#111111",
+          blueDark: "#0A0A0A",
+          blueCard: "#141414",
+          mint: "#111111",
+          mintHover: "#262626",
+          dark: "#0D0D0D",
+          border: "#E5E5E5",
         },
       },
       fontFamily: {

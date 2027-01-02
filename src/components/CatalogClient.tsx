@@ -142,7 +142,7 @@ export function CatalogClient({
                   <motion.span
                     layoutId="catalog-category-pill"
                     transition={{ type: "spring", stiffness: 430, damping: 32 }}
-                    className="absolute inset-0 rounded-full bg-brand-blue"
+                    className="absolute inset-0 rounded-full bg-[#111111]"
                   />
                 ) : null}
                 <span className="relative z-10">{CATEGORY_LABELS[cat]}</span>
@@ -155,11 +155,11 @@ export function CatalogClient({
             onClick={() => setOnlyFavs((v) => !v)}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold uppercase tracking-wider border transition-all ${
               onlyFavs
-                ? "bg-rose-50 border-rose-300 text-rose-600"
-                : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
+                ? "bg-[#111111] border-[#111111] text-white"
+                : "bg-white border-neutral-200 text-neutral-600 hover:border-[#111111]"
             }`}
           >
-            <Heart className={`w-3.5 h-3.5 ${onlyFavs ? "fill-rose-500" : ""}`} />
+            <Heart className={`w-3.5 h-3.5 ${onlyFavs ? "fill-white" : ""}`} />
             Favoritos
           </button>
         </div>
@@ -209,7 +209,7 @@ export function CatalogClient({
               setQuery("");
               setOnlyFavs(false);
             }}
-            className="mt-4 px-6 py-2.5 rounded-full bg-brand-mint text-[#0F172A] text-xs font-display font-extrabold uppercase tracking-wider"
+            className="mt-4 px-6 py-2.5 rounded-full bg-[#111111] text-white text-xs font-display font-extrabold uppercase tracking-wider"
           >
             Ver todo el catálogo
           </button>

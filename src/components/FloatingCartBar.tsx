@@ -31,26 +31,26 @@ export function FloatingCartBar() {
             whileTap={{ scale: 0.96 }}
             type="button"
             onClick={openFullScreenOrder}
-            className="group flex items-center gap-3.5 pl-4 pr-5 py-3.5 rounded-full bg-[#181F26] hover:bg-[#134370] text-white shadow-2xl border border-white/15 transition-colors"
+            className="group flex items-center gap-3.5 pl-4 pr-5 py-3.5 rounded-full bg-[#0D0D0D] hover:bg-[#222222] text-white shadow-2xl border border-white/20 transition-colors"
           >
             <motion.span
               key={cartCount}
               initial={{ scale: 0.7 }}
               animate={{ scale: 1 }}
-              className="w-9 h-9 rounded-full bg-brand-mint text-[#0F172A] flex items-center justify-center font-display font-black text-xs"
+              className="w-9 h-9 rounded-full bg-white text-[#0D0D0D] flex items-center justify-center font-display font-black text-xs"
             >
               {cartCount}
             </motion.span>
             <div className="text-left leading-tight">
-              <span className="block font-display font-extrabold text-xs uppercase tracking-wider text-brand-mint">
+              <span className="block font-display font-extrabold text-xs uppercase tracking-wider text-white">
                 Terminar pedido
               </span>
-              <span className="block text-xs text-slate-300 font-semibold">
+              <span className="block text-xs text-neutral-300 font-semibold">
                 Subtotal: {formatEur(subtotalEur)}
               </span>
             </div>
-            <ShoppingBag className="w-4 h-4 text-white/70 hidden sm:block" />
-            <ArrowRight className="w-4 h-4 text-brand-mint group-hover:translate-x-1 transition-transform" />
+            <ShoppingBag className="w-4 h-4 text-white/75 hidden sm:block" />
+            <ArrowRight className="w-4 h-4 text-white group-hover:translate-x-1 transition-transform" />
           </motion.button>
         </motion.div>
       ) : null}

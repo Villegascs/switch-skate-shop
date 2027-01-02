@@ -6,6 +6,7 @@ import { Lock, Mail, User as UserIcon, Chrome } from "lucide-react";
 import { useShop } from "@/context/ShopContext";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { AuthUser } from "@/lib/types";
+import { SwitchLogo } from "./SwitchLogo";
 
 export function AuthFormCard({
   onSuccess,
@@ -149,13 +150,14 @@ export function AuthFormCard({
   return (
     <div className="bg-white rounded-3xl border border-slate-200 shadow-xl p-6 sm:p-8 max-w-md w-full mx-auto">
       <div className="text-center mb-6">
-        <span className="inline-block px-3 py-1 rounded-full bg-brand-blue/10 text-brand-blue font-display font-bold text-[10px] uppercase tracking-widest mb-2">
-          SWITCH SKATE ACCOUNT
+        <SwitchLogo className="w-16 h-16 mx-auto mb-3" />
+        <span className="inline-block px-3 py-1 rounded-full bg-neutral-100 text-[#111111] font-display font-bold text-[10px] uppercase tracking-widest mb-2">
+          SWITCH SKATE ACCOUNT · BILBAO
         </span>
-        <h3 className="font-display font-black text-lg sm:text-xl uppercase text-[#181F26]">
+        <h3 className="font-display font-black text-lg sm:text-xl uppercase text-[#111111]">
           {title}
         </h3>
-        <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">{subtitle}</p>
+        <p className="text-xs text-neutral-500 mt-1.5 leading-relaxed">{subtitle}</p>
       </div>
 
       {/* Fast Google Sign-In Button */}
@@ -189,7 +191,7 @@ export function AuthFormCard({
       ) : (
         <form
           onSubmit={confirmDemoGoogleLogin}
-          className="p-4 rounded-2xl bg-sky-50 border border-sky-200 space-y-3 mb-2"
+          className="p-4 rounded-2xl bg-neutral-50 border border-neutral-200 space-y-3 mb-2"
         >
           <div className="flex items-center gap-2 text-xs font-bold text-brand-blue">
             <Chrome className="w-4 h-4" />
@@ -361,7 +363,7 @@ export function AuthFormCard({
         <button
           type="submit"
           disabled={loading}
-          className="w-full py-3.5 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-extrabold text-xs uppercase tracking-wider transition-all shadow-sm"
+          className="w-full py-3.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white font-display font-extrabold text-xs uppercase tracking-wider transition-all shadow-sm"
         >
           {loading
             ? "Procesando..."

@@ -2,25 +2,26 @@ import React from "react";
 
 export default function PrivacidadPage() {
   return (
-    <div className="min-h-screen bg-white">
-      <section className="relative bg-gradient-to-r from-[#134370] to-[#1D5E9A] text-white pt-28 pb-14 px-5 sm:px-8 overflow-hidden">
+    <div className="min-h-screen bg-white text-[#111111]">
+      <section className="relative bg-gradient-to-b from-[#0A0A0A] to-[#171717] text-white pt-28 pb-14 px-5 sm:px-8 overflow-hidden">
         <div className="hero-grain absolute inset-0 opacity-20 pointer-events-none" />
         <div className="relative max-w-4xl mx-auto">
-          <span className="inline-block px-3 py-1 rounded-full bg-brand-mint text-[#0F172A] font-display font-extrabold text-[10px] uppercase tracking-widest">
-            INFORMACIÓN LEGAL
+          <span className="inline-block px-3.5 py-1 rounded-full bg-white text-[#111111] font-display font-extrabold text-[10px] uppercase tracking-widest">
+            INFORMACIÓN LEGAL · BILBAO
           </span>
           <h1 className="font-display font-black text-3xl sm:text-4xl uppercase mt-3">
             Política de Privacidad
           </h1>
-          <p className="text-sm text-sky-100 mt-2">
-            Switch Skate Shop · Protección de datos y cuentas de clientes
+          <p className="text-sm text-neutral-300 mt-2">
+            Switch Skate Shop Bilbao · Calle Esperanza · Protección de datos y
+            cuentas de clientes
           </p>
         </div>
       </section>
 
-      <section className="max-w-4xl mx-auto px-5 sm:px-8 py-14 space-y-6 text-sm text-slate-600 leading-relaxed">
+      <section className="max-w-4xl mx-auto px-5 sm:px-8 py-14 space-y-6 text-sm text-neutral-600 leading-relaxed">
         <div>
-          <h2 className="font-display font-bold text-base uppercase text-[#181F26] mb-2">
+          <h2 className="font-display font-bold text-base uppercase text-[#111111] mb-2">
             1. Datos que recopilamos
           </h2>
           <p>
@@ -32,7 +33,7 @@ export default function PrivacidadPage() {
         </div>
 
         <div>
-          <h2 className="font-display font-bold text-base uppercase text-[#181F26] mb-2">
+          <h2 className="font-display font-bold text-base uppercase text-[#111111] mb-2">
             2. Uso de la información
           </h2>
           <p>
@@ -44,14 +45,17 @@ export default function PrivacidadPage() {
         </div>
 
         <div>
-          <h2 className="font-display font-bold text-base uppercase text-[#181F26] mb-2">
+          <h2 className="font-display font-bold text-base uppercase text-[#111111] mb-2">
             3. Seguridad y contacto
           </h2>
           <p>
             No vendemos ni compartimos tus datos personales con terceros ajenos
             al procesamiento de tu pago y envío. Para solicitar la modificación
             o eliminación de tus datos, escríbenos a{" "}
-            <strong>webswitchskateshop@gmail.com</strong>.
+            <strong className="text-[#111111]">
+              webswitchskateshop@gmail.com
+            </strong>{" "}
+            o en nuestra tienda de Calle Esperanza, Bilbao (617 663 599).
           </p>
         </div>
       </section>

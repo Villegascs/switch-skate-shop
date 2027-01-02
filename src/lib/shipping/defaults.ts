@@ -87,7 +87,7 @@ export const INITIAL_SHIPPING_METHODS: ShippingMethod[] = [
     description:
       "Recoge tu pedido gratis directamente en nuestra tienda de Bilbao.",
     store_address:
-      "Switch Skate Shop Bilbao — Casco Viejo, 48005 Bilbao, Bizkaia (Lun-Sáb 10:30 - 20:30)",
+      "Switch Skate Shop Bilbao — Calle Esperanza, Bilbao (Tel. 617 663 599 · Lun-Sáb 10:30 - 20:30)",
     price_cents: 0,
     free_shipping_threshold_cents: null,
     bulky_surcharge_cents: 0,

@@ -117,22 +117,20 @@ export function HomeClient({
   }
 
   return (
-    <div className="min-h-screen bg-white text-[#181F26]">
+    <div className="min-h-screen bg-white text-[#111111]">
       {/* ================================================================ */}
-      {/* 1. HERO SECTION (FIEL A LA REFERENCIA VISUAL)                    */}
+      {/* 1. HERO SECTION (MONOCHROME BLACK & WHITE SWITCH IDENTITY)       */}
       {/* ================================================================ */}
-      <section className="relative overflow-hidden bg-[#17558E] text-white">
-        {/* Background Skater Rail Grind Photography + Blue Atmospheric Overlay */}
+      <section className="relative overflow-hidden bg-[#0D0D0D] text-white">
         <div
-          className="absolute inset-0 bg-cover bg-center opacity-85"
+          className="absolute inset-0 bg-cover bg-center grayscale contrast-110 opacity-55"
           style={{ backgroundImage: `url('${CDN_BASE}/hero-skate.jpg')` }}
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#134678]/80 via-[#1B5C98]/55 to-[#0F2C4C]/75" />
-        <div className="hero-grain absolute inset-0 pointer-events-none opacity-25" />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/50 to-black/85" />
+        <div className="hero-grain absolute inset-0 pointer-events-none opacity-20" />
 
-        {/* Center Hero Typography & Dual Pill CTAs */}
         <div className="relative z-10 max-w-6xl mx-auto px-5 sm:px-8 pt-32 pb-28 sm:pt-40 sm:pb-36 text-center">
-          <h1 className="font-display font-black uppercase tracking-tight leading-[1.04] text-3xl sm:text-5xl md:text-6xl lg:text-[66px] drop-shadow-[0_6px_24px_rgba(10,31,56,0.45)]">
+          <h1 className="font-display font-black uppercase tracking-tight leading-[1.04] text-3xl sm:text-5xl md:text-6xl lg:text-[66px] drop-shadow-[0_6px_24px_rgba(0,0,0,0.65)]">
             <span className="block">
               TU TABL
               <HeroSkaterFaceBadge className="w-10 h-10 sm:w-14 sm:h-14 md:w-16 md:h-16 -mt-2" />
@@ -141,22 +139,22 @@ export function HomeClient({
             <span className="block mt-1">TU CARÁCTER</span>
           </h1>
 
-          <p className="max-w-xl mx-auto mt-6 text-xs sm:text-sm md:text-base text-white/90 font-medium leading-relaxed drop-shadow">
-            Nuestros skateboards y gorros de skater son el equilibrio entre
-            tecnología Resin-7, diseño callejero y control total sobre la lija.
-            Elige tu setup ideal o arma el tuyo.
+          <p className="max-w-xl mx-auto mt-6 text-xs sm:text-sm md:text-base text-white/85 font-medium leading-relaxed drop-shadow">
+            Switch Skate Shop Bilbao · Calle Esperanza. Nuestros skateboards y
+            gorros de skater son el equilibrio entre tecnología Resin-7, diseño
+            callejero y control total sobre la lija.
           </p>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
             <Link
               href="/productos"
-              className="px-8 py-3.5 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs uppercase tracking-[0.14em] shadow-lg transition-all hover:-translate-y-0.5"
+              className="px-8 py-3.5 rounded-full bg-white hover:bg-neutral-200 text-[#0D0D0D] font-display font-black text-xs uppercase tracking-[0.14em] shadow-lg transition-all hover:-translate-y-0.5"
             >
               Catálogo
             </Link>
             <a
               href="#lookbook"
-              className="px-8 py-3.5 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/40 text-white font-display font-bold text-xs uppercase tracking-[0.14em] transition-all"
+              className="px-8 py-3.5 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/45 text-white font-display font-bold text-xs uppercase tracking-[0.14em] transition-all"
             >
               Lookbook
             </a>
@@ -165,24 +163,24 @@ export function HomeClient({
       </section>
 
       {/* ================================================================ */}
-      {/* SCROLLING DARK PROMO MARQUEE BAR (COMO EN LA REFERENCIA)         */}
+      {/* SCROLLING MONOCHROME MARQUEE BAR                                 */}
       {/* ================================================================ */}
-      <div className="bg-[#181F26] text-white py-3.5 overflow-hidden border-y border-white/10">
+      <div className="bg-[#0D0D0D] text-white py-3.5 overflow-hidden border-y border-white/15">
         <div className="flex w-max animate-marquee whitespace-nowrap items-center">
           {[0, 1].map((loop) => (
             <div key={loop} className="flex items-center gap-8 px-4">
-              <span className="text-[11px] font-display font-bold uppercase tracking-[0.14em] text-slate-200">
+              <span className="text-[11px] font-display font-bold uppercase tracking-[0.14em] text-neutral-300">
                 10% DTO. EN TU PRIMERA COMPRA CON EL CÓDIGO{" "}
-                <strong className="text-brand-mint">NEWSKATER</strong>
+                <strong className="text-white underline">NEWSKATER</strong>
               </span>
               <Sparkles className="w-4 h-4 text-white fill-white shrink-0" />
-              <span className="text-[11px] font-display font-bold uppercase tracking-[0.14em] text-slate-200">
-                TABLAS ARCE CANADIENSE 7 LÁMINAS &amp; GORROS FISHERMAN SKATER
+              <span className="text-[11px] font-display font-bold uppercase tracking-[0.14em] text-neutral-300">
+                SWITCH SKATE SHOP · CALLE ESPERANZA · BILBAO
               </span>
               <Sparkles className="w-4 h-4 text-white fill-white shrink-0" />
-              <span className="text-[11px] font-display font-bold uppercase tracking-[0.14em] text-slate-200">
-                PICKUP GRATIS EN TIENDA · DELIVERY LOCAL · ENVÍO NACIONAL{" "}
-                <strong className="text-brand-mint">24/48H</strong>
+              <span className="text-[11px] font-display font-bold uppercase tracking-[0.14em] text-neutral-300">
+                RECOGIDA GRATIS EN BILBAO · ENVÍO GRATIS ESPAÑA PENINSULAR DESDE{" "}
+                <strong className="text-white">50,00 €</strong>
               </span>
               <Sparkles className="w-4 h-4 text-white fill-white shrink-0" />
             </div>
@@ -196,11 +194,10 @@ export function HomeClient({
       <section className="max-w-7xl mx-auto px-5 sm:px-8 pt-14 pb-10">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
           <div className="flex flex-wrap items-center gap-4 sm:gap-6">
-            <h2 className="font-display font-black text-xl sm:text-2xl uppercase tracking-tight text-[#181F26]">
+            <h2 className="font-display font-black text-xl sm:text-2xl uppercase tracking-tight text-[#111111]">
               Populares
             </h2>
 
-            {/* Category Pills with Sliding Active Background */}
             <div className="flex flex-wrap items-center gap-1.5">
               {[
                 { id: "all", label: "Todo" },
@@ -220,7 +217,7 @@ export function HomeClient({
                     className={`relative px-3.5 py-1.5 rounded-full text-[11px] font-display font-bold uppercase tracking-wider transition-colors ${
                       isActive
                         ? "text-white"
-                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                        : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"
                     }`}
                   >
                     {isActive ? (
@@ -231,7 +228,7 @@ export function HomeClient({
                           stiffness: 430,
                           damping: 32,
                         }}
-                        className="absolute inset-0 rounded-full bg-[#181F26]"
+                        className="absolute inset-0 rounded-full bg-[#111111]"
                       />
                     ) : null}
                     <span className="relative z-10">{tab.label}</span>
@@ -241,11 +238,10 @@ export function HomeClient({
             </div>
           </div>
 
-          {/* Left / Right Carousel Arrows matching Reference */}
           <div className="flex items-center gap-3 self-end md:self-auto">
             <Link
               href="/productos"
-              className="text-xs font-display font-bold uppercase tracking-wider text-brand-blue hover:underline mr-2"
+              className="text-xs font-display font-bold uppercase tracking-wider text-[#111111] hover:underline mr-2"
             >
               Ver todos ({liveProducts.length})
             </Link>
@@ -254,7 +250,7 @@ export function HomeClient({
               disabled={pageIdx === 0}
               onClick={() => setPageIdx((p) => Math.max(0, p - 1))}
               aria-label="Anterior"
-              className="w-9 h-9 rounded-full border border-slate-200 hover:border-slate-400 disabled:opacity-35 flex items-center justify-center transition-colors"
+              className="w-9 h-9 rounded-full border border-neutral-200 hover:border-[#111111] disabled:opacity-35 flex items-center justify-center transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -263,14 +259,13 @@ export function HomeClient({
               disabled={pageIdx >= maxPage}
               onClick={() => setPageIdx((p) => Math.min(maxPage, p + 1))}
               aria-label="Siguiente"
-              className="w-9 h-9 rounded-full border border-slate-200 hover:border-slate-400 disabled:opacity-35 flex items-center justify-center transition-colors"
+              className="w-9 h-9 rounded-full border border-neutral-200 hover:border-[#111111] disabled:opacity-35 flex items-center justify-center transition-colors"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* 4-Column Crisp Bordered Grid with Fluid Tab/Carousel Transition */}
         <AnimatePresence mode="wait">
           <motion.div
             key={`${activeFilter}-${pageIdx}`}
@@ -288,24 +283,20 @@ export function HomeClient({
       </section>
 
       {/* ================================================================ */}
-      {/* 3. STATEMENT BANNER ("MENSAJE CON DISEÑO COMO EL DE REFERENCIA") */}
+      {/* 3. STATEMENT BANNER (MONOCHROME BLACK & WHITE EDITION)           */}
       {/* ================================================================ */}
       <section className="max-w-7xl mx-auto px-5 sm:px-8 py-12">
-        <div className="relative rounded-[28px] bg-[#2B689E] text-white px-6 sm:px-14 py-16 sm:py-24 overflow-visible shadow-lg">
-          {/* Subtle textured grain inside the blue card */}
-          <div className="hero-grain absolute inset-0 rounded-[28px] pointer-events-none opacity-25" />
+        <div className="relative rounded-[28px] bg-[#111111] text-white px-6 sm:px-14 py-16 sm:py-24 overflow-visible shadow-xl border border-black">
+          <div className="hero-grain absolute inset-0 rounded-[28px] pointer-events-none opacity-20" />
 
-          {/* Top-Left Spiky Comic Burst Speech Bubble overhanging border */}
           <div className="relative sm:absolute sm:-top-10 sm:-left-4 z-20 mb-4 sm:mb-0 flex justify-center sm:block">
             <SpikySpeechBurst text="¡EL SKATE ES ENERGÍA, LIBERTAD Y ACTITUD!" />
           </div>
 
-          {/* Top-Right Cartoon Cat on Skateboard Sticker */}
           <div className="hidden sm:block absolute -top-8 right-8 md:right-14 z-20">
             <SkaterCatSticker className="w-32 md:w-40" />
           </div>
 
-          {/* Center Dynamic Tilted Statement Typography + Mint Pill CTA */}
           <div className="relative z-10 max-w-3xl mx-auto text-center">
             <h2 className="font-display font-black uppercase text-lg sm:text-2xl md:text-[27px] leading-[1.28] tracking-wide -rotate-1 drop-shadow-sm">
               Reunimos tablas, gorros skater y hardware para cada estilo y
@@ -316,19 +307,17 @@ export function HomeClient({
             <div className="mt-8">
               <Link
                 href="/productos"
-                className="inline-block px-9 py-3.5 rounded-full bg-brand-mint hover:bg-brand-mintHover text-[#0F172A] font-display font-black text-xs uppercase tracking-[0.15em] shadow-md transition-transform hover:scale-105"
+                className="inline-block px-9 py-3.5 rounded-full bg-white hover:bg-neutral-200 text-[#111111] font-display font-black text-xs uppercase tracking-[0.15em] shadow-md transition-transform hover:scale-105"
               >
                 Ir al catálogo
               </Link>
             </div>
           </div>
 
-          {/* Bottom-Left Peace Hands Character Peeking from Bottom */}
           <div className="hidden sm:block absolute bottom-0 left-12 md:left-24 z-10">
             <PeaceHandsSticker className="w-24 md:w-28" />
           </div>
 
-          {/* Bottom-Right Playful Knitted Skater Beanie Sticker */}
           <div className="hidden sm:block absolute bottom-6 right-12 md:right-24 z-10">
             <SkaterBeanieSticker className="w-20 md:w-24" />
           </div>
@@ -336,21 +325,21 @@ export function HomeClient({
       </section>
 
       {/* ================================================================ */}
-      {/* 4. LOOKBOOK SECTION (4 TARJETAS VERTICALES CON PILL + INFO)      */}
+      {/* 4. LOOKBOOK SECTION                                              */}
       {/* ================================================================ */}
       <section id="lookbook" className="max-w-7xl mx-auto px-5 sm:px-8 pt-6 pb-20">
         <div className="flex items-end justify-between mb-6">
           <div>
-            <span className="text-[11px] font-display font-bold uppercase tracking-[0.2em] text-brand-blue">
-              SWITCH SKATE CULTURE
+            <span className="text-[11px] font-display font-bold uppercase tracking-[0.2em] text-neutral-500">
+              SWITCH SKATE CULTURE · BILBAO
             </span>
-            <h2 className="font-display font-black text-xl sm:text-2xl uppercase text-[#181F26] mt-1">
+            <h2 className="font-display font-black text-xl sm:text-2xl uppercase text-[#111111] mt-1">
               Lookbook Temporada
             </h2>
           </div>
           <Link
             href="/productos"
-            className="text-xs font-display font-bold uppercase tracking-wider text-slate-600 hover:text-brand-blue"
+            className="text-xs font-display font-bold uppercase tracking-wider text-neutral-600 hover:text-[#111111]"
           >
             Comprar los looks →
           </Link>
@@ -362,7 +351,7 @@ export function HomeClient({
             return (
               <div
                 key={item.id}
-                className="group relative h-[390px] sm:h-[420px] rounded-[22px] overflow-hidden bg-slate-900 shadow-sm"
+                className="group relative h-[390px] sm:h-[420px] rounded-[22px] overflow-hidden bg-neutral-900 shadow-sm"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -370,16 +359,15 @@ export function HomeClient({
                   alt={item.title}
                   className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-slate-950/20" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/25" />
 
-                {/* Top-Right Info Circle Icon matching Reference */}
                 <button
                   type="button"
                   onClick={() =>
                     setActiveLookInfo(isInfoOpen ? null : item.id)
                   }
                   aria-label={`Ver setup de ${item.badge}`}
-                  className="absolute top-3.5 right-3.5 z-20 w-7 h-7 rounded-full bg-white/90 hover:bg-white text-[#181F26] flex items-center justify-center shadow transition-transform hover:scale-105"
+                  className="absolute top-3.5 right-3.5 z-20 w-7 h-7 rounded-full bg-white/95 hover:bg-white text-[#111111] flex items-center justify-center shadow transition-transform hover:scale-105"
                 >
                   {isInfoOpen ? (
                     <X className="w-3.5 h-3.5" />
@@ -388,7 +376,6 @@ export function HomeClient({
                   )}
                 </button>
 
-                {/* Popover Setup Details when clicking "i" */}
                 <AnimatePresence>
                   {isInfoOpen ? (
                     <motion.div
@@ -396,18 +383,20 @@ export function HomeClient({
                       animate={{ opacity: 1, scale: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.92, y: -8 }}
                       transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                      className="absolute inset-x-4 top-13 z-20 mt-12 rounded-2xl bg-white/95 backdrop-blur-md p-4 text-[#181F26] shadow-xl"
+                      className="absolute inset-x-4 top-13 z-20 mt-12 rounded-2xl bg-white/95 backdrop-blur-md p-4 text-[#111111] shadow-xl border border-black/10"
                     >
-                      <span className="text-[10px] font-display font-bold uppercase tracking-wider text-brand-blue">
+                      <span className="text-[10px] font-display font-bold uppercase tracking-wider text-neutral-500">
                         SETUP DEL RIDER
                       </span>
                       <h4 className="font-display font-extrabold text-xs uppercase mt-0.5">
                         {item.title}
                       </h4>
-                      <p className="text-xs text-slate-600 mt-1">{item.gear}</p>
+                      <p className="text-xs text-neutral-600 mt-1">
+                        {item.gear}
+                      </p>
                       <Link
                         href={item.href}
-                        className="inline-block mt-2.5 text-[11px] font-display font-bold uppercase text-emerald-700 hover:underline"
+                        className="inline-block mt-2.5 text-[11px] font-display font-bold uppercase text-[#111111] underline"
                       >
                         Ver productos de este look →
                       </Link>
@@ -415,11 +404,10 @@ export function HomeClient({
                   ) : null}
                 </AnimatePresence>
 
-                {/* Bottom Center White Pill Label matching Reference */}
                 <div className="absolute inset-x-0 bottom-5 flex justify-center px-4">
                   <Link
                     href={item.href}
-                    className="px-6 py-2.5 rounded-full bg-white hover:bg-brand-mint text-[#181F26] font-display font-extrabold text-[11px] uppercase tracking-[0.14em] shadow-md transition-colors"
+                    className="px-6 py-2.5 rounded-full bg-white hover:bg-[#111111] text-[#111111] hover:text-white font-display font-extrabold text-[11px] uppercase tracking-[0.14em] shadow-md transition-colors"
                   >
                     {item.badge}
                   </Link>

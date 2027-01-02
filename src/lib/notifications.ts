@@ -64,8 +64,8 @@ export function buildOrderEmailHtml(order: Order): string {
 <head><meta charset="UTF-8" /></head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
   <div style="max-width:600px;margin:28px auto;background:#FFFFFF;border-radius:20px;overflow:hidden;border:1px solid #E2E8F0;">
-    <div style="background:linear-gradient(135deg,#134370 0%,#1D5E9A 100%);padding:32px;color:#FFFFFF;text-align:center;">
-      <div style="display:inline-block;background:#2CE59B;color:#0F172A;font-weight:800;font-size:12px;padding:6px 14px;border-radius:999px;letter-spacing:1px;text-transform:uppercase;">
+    <div style="background:#0D0D0D;padding:32px;color:#FFFFFF;text-align:center;">
+      <div style="display:inline-block;background:#FFFFFF;color:#0D0D0D;font-weight:800;font-size:12px;padding:6px 14px;border-radius:999px;letter-spacing:1px;text-transform:uppercase;">
         PEDIDO CONFIRMADO · ${order.order_number}
       </div>
       <h1 style="margin:16px 0 6px;font-size:26px;letter-spacing:0.5px;text-transform:uppercase;">
@@ -147,7 +147,7 @@ export function buildShippingStatusUpdateEmailHtml(order: Order): string {
           }
           ${
             order.tracking_url
-              ? `<p style="margin:10px 0 0;"><a href="${order.tracking_url}" style="display:inline-block;background:#181F26;color:#2CE59B;text-decoration:none;font-weight:800;padding:10px 20px;border-radius:999px;font-size:12px;text-transform:uppercase;">Seguir envío en transportista</a></p>`
+              ? `<p style="margin:10px 0 0;"><a href="${order.tracking_url}" style="display:inline-block;background:#111111;color:#FFFFFF;text-decoration:none;font-weight:800;padding:10px 20px;border-radius:999px;font-size:12px;text-transform:uppercase;">Seguir envío en transportista</a></p>`
               : ""
           }
         </div>`
@@ -158,8 +158,8 @@ export function buildShippingStatusUpdateEmailHtml(order: Order): string {
 <head><meta charset="UTF-8" /></head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
   <div style="max-width:580px;margin:28px auto;background:#FFFFFF;border-radius:20px;overflow:hidden;border:1px solid #E2E8F0;">
-    <div style="background:#144675;padding:28px 32px;color:#FFFFFF;text-align:center;">
-      <span style="display:inline-block;background:#2CE59B;color:#0F172A;font-weight:800;font-size:11px;padding:5px 14px;border-radius:999px;text-transform:uppercase;">
+    <div style="background:#0D0D0D;padding:28px 32px;color:#FFFFFF;text-align:center;">
+      <span style="display:inline-block;background:#FFFFFF;color:#0D0D0D;font-weight:800;font-size:11px;padding:5px 14px;border-radius:999px;text-transform:uppercase;">
         ACTUALIZACIÓN DE ENVÍO · ${order.order_number}
       </span>
       <h2 style="margin:14px 0 4px;font-size:22px;text-transform:uppercase;">
@@ -171,7 +171,7 @@ export function buildShippingStatusUpdateEmailHtml(order: Order): string {
       <p>El estado de entrega de tu pedido <strong>#${order.order_number}</strong> en Switch Skate Shop Bilbao se ha actualizado a <strong>${statusLabel}</strong>.</p>
       ${trackingSection}
       <p style="margin-top:20px;">
-        <a href="${siteUrl}/mis-pedidos" style="display:inline-block;background:#2CE59B;color:#0F172A;text-decoration:none;font-weight:800;padding:12px 24px;border-radius:999px;font-size:12px;text-transform:uppercase;">
+        <a href="${siteUrl}/mis-pedidos" style="display:inline-block;background:#111111;color:#FFFFFF;text-decoration:none;font-weight:800;padding:12px 24px;border-radius:999px;font-size:12px;text-transform:uppercase;">
           Ver detalle de mi pedido
         </a>
       </p>
@@ -269,8 +269,8 @@ export async function sendPromotionEmails(params: {
 <html lang="es">
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
   <div style="max-width:580px;margin:28px auto;background:#FFFFFF;border-radius:20px;overflow:hidden;border:1px solid #E2E8F0;">
-    <div style="background:#1D5E9A;padding:36px 32px;color:#FFFFFF;text-align:center;">
-      <span style="display:inline-block;background:#2CE59B;color:#0F172A;font-weight:800;font-size:12px;padding:6px 14px;border-radius:999px;text-transform:uppercase;">
+    <div style="background:#0D0D0D;padding:36px 32px;color:#FFFFFF;text-align:center;">
+      <span style="display:inline-block;background:#FFFFFF;color:#0D0D0D;font-weight:800;font-size:12px;padding:6px 14px;border-radius:999px;text-transform:uppercase;">
         SWITCH SKATE CREW VIP
       </span>
       <h1 style="margin:18px 0 10px;font-size:28px;text-transform:uppercase;line-height:1.2;">
@@ -288,14 +288,14 @@ export async function sendPromotionEmails(params: {
       </p>
       ${
         params.promoCode
-          ? `<div style="display:inline-block;border:2px dashed #1D5E9A;background:#F0F9FF;padding:14px 28px;border-radius:14px;margin-bottom:24px;">
+          ? `<div style="display:inline-block;border:2px dashed #111111;background:#F5F5F5;padding:14px 28px;border-radius:14px;margin-bottom:24px;">
               <div style="font-size:11px;color:#64748B;text-transform:uppercase;letter-spacing:1px;">CÓDIGO PROMOCIONAL</div>
-              <div style="font-size:24px;font-weight:900;color:#1D5E9A;letter-spacing:2px;margin-top:4px;">${params.promoCode}</div>
+              <div style="font-size:24px;font-weight:900;color:#111111;letter-spacing:2px;margin-top:4px;">${params.promoCode}</div>
             </div>`
           : ""
       }
       <div>
-        <a href="${siteUrl}/productos" style="display:inline-block;background:#2CE59B;color:#0F172A;text-decoration:none;font-weight:800;padding:14px 30px;border-radius:999px;text-transform:uppercase;font-size:13px;letter-spacing:0.8px;">
+        <a href="${siteUrl}/productos" style="display:inline-block;background:#111111;color:#FFFFFF;text-decoration:none;font-weight:800;padding:14px 30px;border-radius:999px;text-transform:uppercase;font-size:13px;letter-spacing:0.8px;">
           VER CATÁLOGO AHORA
         </a>
       </div>
